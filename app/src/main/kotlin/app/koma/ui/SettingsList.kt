@@ -2,11 +2,15 @@ package app.koma.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +20,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -24,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -115,16 +122,16 @@ fun SettingsCard(
     content: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val border by
+        animateColorAsState(
+            if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.6f),
+            MaterialTheme.motionScheme.defaultEffectsSpec(),
+        )
     Surface(
         modifier.fillMaxWidth(),
         shape = shape,
-        color = if (selected) colors.primaryContainer else colors.surfaceContainer,
-        border =
-            BorderStroke(
-                1.dp,
-                if (selected) colors.primary.copy(alpha = 0.45f)
-                else colors.outlineVariant.copy(alpha = 0.6f),
-            ),
+        color = colors.surfaceContainer,
+        border = BorderStroke(1.dp, border),
         content = content,
     )
 }
@@ -140,8 +147,6 @@ fun SettingsRow(
     subtitle: String? = null,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
-    /** Marks the current choice among the rows of a group. */
-    selected: Boolean = false,
     /** Replaces the icon's and the title's colors, as the error color marks a destructive row. */
     color: Color? = null,
     trailing: @Composable () -> Unit = { if (onClick != null) Chevron() },
@@ -149,7 +154,6 @@ fun SettingsRow(
     val colors = MaterialTheme.colorScheme
     SettingsCard(
         shape,
-        selected = selected,
         modifier =
             modifier
                 .clip(shape)
@@ -169,20 +173,15 @@ fun SettingsRow(
             Icon(
                 painterResource(icon),
                 contentDescription = null,
-                tint =
-                    (color ?: if (selected) colors.onPrimaryContainer else colors.primary).copy(
-                        alpha = alpha
-                    ),
+                tint = (color ?: colors.primary).copy(alpha = alpha),
                 modifier = Modifier.size(24.dp),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     title,
                     style = MaterialTheme.typography.bodyLarge,
-                    color =
-                        (color ?: if (selected) colors.onPrimaryContainer else colors.onSurface)
-                            .copy(alpha = alpha),
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = (color ?: colors.onSurface).copy(alpha = alpha),
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("$tag-title"),
@@ -240,6 +239,62 @@ fun SettingsSwitchRow(
                 )
             },
         )
+    }
+}
+
+/**
+ * One choice among the rows of a group, led by a round mark that fills with a check while it is
+ * [selected], as the card's edge turns to the primary color.
+ */
+@Composable
+fun SettingsRadioRow(
+    title: String,
+    shape: Shape,
+    tag: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    SettingsCard(
+        shape,
+        selected = selected,
+        modifier =
+            Modifier.clip(shape)
+                .selectable(selected, role = Role.RadioButton, onClick = onSelect)
+                .testTag(tag),
+    ) {
+        Row(
+            Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Crossfade(selected, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) {
+                if (it) {
+                    Box(
+                        Modifier.size(28.dp).background(colors.primaryContainer, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_check),
+                            contentDescription = null,
+                            tint = colors.onPrimaryContainer,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                } else {
+                    Box(Modifier.size(28.dp).border(1.5.dp, colors.outlineVariant, CircleShape))
+                }
+            }
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.onSurface,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
