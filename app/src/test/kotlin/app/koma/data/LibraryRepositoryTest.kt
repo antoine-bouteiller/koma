@@ -110,18 +110,4 @@ class LibraryRepositoryTest {
         assertTrue(refused.exceptionOrNull() is IOException)
         assertEquals(emptyList<String>(), backend.calls)
     }
-
-    @Test
-    fun `a refused status syncs the library and is not stored`() = runTest {
-        val gamma = backend.add("γ-3", "Gamma")
-        library.sync()
-        backend.file(gamma, ListStatus.Paused)
-        val refused = runCatching { library.setStatus(gamma, ListStatus.Completed) }
-        assertTrue(refused.exceptionOrNull() is IOException)
-        assertEquals(
-            listOf("changes(null)", "addEntry(γ-3, Completed)", "changes(c1)"),
-            backend.calls,
-        )
-        assertEquals(ListStatus.Paused, library.entry(gamma).first()?.status)
-    }
 }

@@ -66,6 +66,12 @@ android {
     }
 }
 
+// The test JVM runs for seconds, too short for C2 to pay back its compile time. C1 alone gets a
+// 48 MB code cache, which Robolectric fills, and a full cache stops compilation.
+tasks.withType<Test>().configureEach {
+    jvmArgs("-XX:TieredStopAtLevel=1", "-XX:ReservedCodeCacheSize=256m")
+}
+
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 
 sqldelight { databases { create("KomaDatabase") { packageName = "app.koma.data" } } }

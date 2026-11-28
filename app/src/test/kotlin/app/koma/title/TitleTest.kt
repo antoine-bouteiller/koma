@@ -42,7 +42,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 class TitleTest {
@@ -112,7 +111,6 @@ class TitleTest {
         app.missing("title-loading")
     }
 
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
     fun `a title waits for its cover colors and reveals its final palette`() {
         library(upsert(1, "reading"))
@@ -295,8 +293,6 @@ class TitleTest {
         app.text("title-score", "Rate")
     }
 
-    // Legacy graphics measure no text, so no summary would overflow.
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
     fun `a long summary folds until it is tapped`() {
         library(upsert(1, "reading"))
@@ -312,7 +308,6 @@ class TitleTest {
         app.node("title-summary").assertContentDescriptionEquals("Show less")
     }
 
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
     fun `cached details open offline and a failed cover sample can be retried`() {
         library(upsert(1, "reading"))
@@ -338,7 +333,6 @@ class TitleTest {
         assertEquals(1, app.network.requested("$SERIES/1?schema=full").size)
     }
 
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
     fun `colorful and grey covers reuse their colors after reopening and restarting`() {
         val backend = FakeBackend()
@@ -375,17 +369,18 @@ class TitleTest {
             unavailable.await()
             missingImage(request)
         }
-        for ((id, expected) in containers) {
-            app.tap("manga-$id")
-            app.has("title-name")
-            app.missing("title-loading")
-            assertEquals(expected, statusColor())
-            app.reload()
-            app.has("title-name")
-            app.missing("title-loading")
-            assertEquals(expected, statusColor())
-            app.tap("back")
+        fun reopen() {
+            for ((id, expected) in containers) {
+                app.tap("manga-$id")
+                app.has("title-name")
+                app.missing("title-loading")
+                assertEquals(expected, statusColor())
+                app.tap("back")
+            }
         }
+        reopen()
+        app.reload()
+        reopen()
         app.compose.runOnIdle { unavailable.complete(Unit) }
         app.awaitIdle()
     }

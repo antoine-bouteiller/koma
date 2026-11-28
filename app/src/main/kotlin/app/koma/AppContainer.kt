@@ -67,11 +67,11 @@ class AppContainer(
     val context: Context,
     val http: OkHttpClient,
     val images: ImageLoader,
-    val driver: SqlDriver,
+    driver: SqlDriver,
     backend: Backend,
     /** The sources chapters come from, in the order binding tries them. */
     sources: List<CatalogSource>,
-    val preferences: PreferenceStore,
+    preferences: PreferenceStore,
     val permissions: Permissions,
     val clock: Clock,
     val zone: () -> ZoneId,

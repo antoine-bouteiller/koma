@@ -266,7 +266,7 @@ class LibraryTest {
     }
 
     @Test
-    fun `a later sync reads only library changes and checks cached series identities`() {
+    fun `a later sync applies only library changes and keeps cached titles`() {
         app.signedIn()
         app.network.answer(
             "$CHANGES?limit=1000",
@@ -408,16 +408,25 @@ class LibraryTest {
                 "c1",
                 false,
                 upsert(1, "reading", "2026-01-01T00:00:00Z"),
-                upsert(5, "completed", "2026-01-01T00:00:00Z", revision = 5),
+                upsert(5, "completed", "2026-01-04T00:00:00Z"),
+                upsert(6, "paused", "2026-01-03T00:00:00Z"),
+                upsert(7, "dropped", "2026-01-02T00:00:00Z"),
             ),
         )
-        app.network.answer(BATCH, 200, batch(series(1, "Berserk"), series(5, "Pluto")))
+        app.network.answer(
+            BATCH,
+            200,
+            batch(
+                series(1, "Berserk"),
+                series(5, "Pluto"),
+                series(6, "Monster"),
+                series(7, "Vinland"),
+            ),
+        )
         app.launch()
-        app.selected("shelf-reading")
-        app.text("manga-5", "Pluto")
+        assertEquals(listOf("manga-1"), app.childTags("library-reading"))
         app.tap("shelf-archived")
         app.selected("shelf-archived")
-        app.tap("shelf-reading")
-        app.selected("shelf-reading")
+        assertEquals(listOf("manga-5", "manga-6", "manga-7"), app.childTags("library-archived"))
     }
 }

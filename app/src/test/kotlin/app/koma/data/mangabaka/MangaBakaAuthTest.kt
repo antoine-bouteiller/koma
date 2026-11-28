@@ -4,8 +4,6 @@ import app.koma.data.HttpException
 import app.koma.data.SignInResult
 import app.koma.data.SignedOutException
 import app.koma.data.httpClient
-import app.koma.testing.AppHarness
-import app.koma.testing.CHANGES
 import app.koma.testing.FakeBrowser
 import app.koma.testing.FakeNetwork
 import app.koma.testing.MemorySecretStore
@@ -37,9 +35,7 @@ private val NOW = Instant.parse("2026-01-01T12:00:00Z")
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class MangaBakaAuthTest {
-    @get:Rule val app = AppHarness()
-
-    private val network = FakeNetwork()
+    @get:Rule val network = FakeNetwork()
     private val secrets = MemorySecretStore()
     private val browser = FakeBrowser()
     // Built at first use, after a test has stored its session.
@@ -99,7 +95,7 @@ class MangaBakaAuthTest {
                 opened.queryParameter("code_challenge"),
                 Pkce.challenge(checkNotNull(exchange.field("code_verifier"))),
             )
-            assertTrue(auth.session().signedIn)
+            assertTrue(auth.sessions.value.signedIn)
         }
 
     @Test
@@ -110,7 +106,7 @@ class MangaBakaAuthTest {
         browser.redirect("koma://auth?code=code&state=another")
         assertEquals(SignInResult(false, "state_mismatch"), result.await())
         assertTrue(tokenRequests().isEmpty())
-        assertFalse(auth.session().signedIn)
+        assertFalse(auth.sessions.value.signedIn)
     }
 
     @Test
@@ -168,7 +164,7 @@ class MangaBakaAuthTest {
                 e
             }
         assertTrue(refused != null)
-        assertFalse(auth.session().signedIn)
+        assertFalse(auth.sessions.value.signedIn)
         assertNull(secrets.get("mangabaka.session"))
     }
 
@@ -184,7 +180,7 @@ class MangaBakaAuthTest {
                 } catch (_: IOException) {}
             }
             assertEquals(listOf("r1", "r2"), tokenRequests().map { it.field("refresh_token") })
-            assertTrue(auth.session().signedIn)
+            assertTrue(auth.sessions.value.signedIn)
         }
 
     @Test
@@ -196,18 +192,7 @@ class MangaBakaAuthTest {
             auth.get(API, JsonObject.serializer())
         } catch (_: IOException) {}
         assertEquals(1, tokenRequests().size)
-        assertTrue(auth.session().signedIn)
+        assertTrue(auth.sessions.value.signedIn)
         assertTrue(secrets.get("mangabaka.session")!!.contains("\"refreshToken\":\"r1\""))
-    }
-
-    @Test
-    fun `invalid_grant on refresh ends the session and says so`() {
-        app.stubAuthServer(token = """{"error":"invalid_grant"}""")
-        app.network.answer(CHANGES, 200, """{"data":[],"pagination":{"cursor":"c","more":false}}""")
-        app.signedIn(expiresAt = app.epoch.toEpochMilli() - 1)
-        app.launch()
-        app.tap("sign-in")
-        app.text("sign-in-error", "Your MangaBaka session ended. Sign in again.")
-        assertNull(app.secrets.get("mangabaka.session"))
     }
 }

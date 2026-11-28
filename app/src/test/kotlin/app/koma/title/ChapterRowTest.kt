@@ -27,8 +27,8 @@ class ChapterRowTest {
     }
 
     @Test
-    fun `no chapter is read without progress, nor one without a number`() {
-        assertEquals(emptyList<String>(), read(readChapters(bound(1f), null)))
+    fun `no progress reads only chapter 0, and a chapter without a number is never read`() {
+        assertEquals(listOf("0.0"), read(readChapters(bound(0f, 1f, -1f), null)))
         assertEquals(listOf("0.0"), read(readChapters(bound(0f, -1f), 5.0)))
     }
 

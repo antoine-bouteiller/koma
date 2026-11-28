@@ -12,7 +12,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import app.koma.source.CatalogSource
-import app.koma.source.details
 import app.koma.testing.AppHarness
 import app.koma.testing.BATCH
 import app.koma.testing.CHANGES
@@ -27,7 +26,6 @@ import app.koma.testing.fullSeries
 import app.koma.testing.mangas
 import app.koma.testing.series
 import app.koma.testing.upsert
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -35,6 +33,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 private const val FIRST = "$TEST_SOURCE/search?q=Solo%20Leveling"
+private const val OTHER_SOURCE = "https://other.test"
 private const val SECOND = "$TEST_SOURCE/search?q=Na%20Honjaman%20Level%20Up"
 
 @RunWith(RobolectricTestRunner::class)
@@ -61,10 +60,6 @@ class ChaptersTest {
     private fun open() {
         app.tap("manga-1")
     }
-
-    /** The source the title is bound to. */
-    private fun boundSource() =
-        runBlocking { app.container.sources.resolve(details("Solo Leveling")) }?.source
 
     private fun shows(tag: String, vararg text: String) {
         app.node("title-content").performScrollToNode(hasTestTag(tag))
@@ -186,25 +181,31 @@ class ChaptersTest {
 
     @Test
     fun `with two sources the bound one can be changed, or kept`() {
-        solo("Test Source" to 77, "Other Source" to 78)
+        solo()
+        app.sources = {
+            listOf(
+                CatalogSource(TestSource()),
+                CatalogSource(TestSource("Other Source", 78, OTHER_SOURCE)),
+            )
+        }
         app.network.answer(FIRST, 200, mangas("a" to "Solo Leveling"))
         app.network.answer("$TEST_SOURCE/manga/a", 200, chapters(chapter("a/1", "Prologue", 1f)))
+        app.network.answer("$OTHER_SOURCE/search", 200, mangas("o" to "Solo Leveling"))
+        app.network.answer("$OTHER_SOURCE/manga/o", 200, chapters(chapter("o/1", "Episode 1", 1f)))
         app.launch()
         open()
         shows("chapter-a/1", "Prologue")
-        assertEquals(77L, boundSource())
 
         app.tap("chapters-change")
-        shows("pick-78-a", "Solo Leveling", "Other Source")
+        shows("pick-78-o", "Solo Leveling", "Other Source")
         app.tap("chapters-keep")
         shows("chapter-a/1", "Prologue")
-        assertEquals(77L, boundSource())
 
         app.tap("chapters-change")
-        app.node("title-content").performScrollToNode(hasTestTag("pick-78-a"))
-        app.tap("pick-78-a")
-        shows("chapter-a/1", "Prologue")
-        assertEquals(78L, boundSource())
+        app.node("title-content").performScrollToNode(hasTestTag("pick-78-o"))
+        app.tap("pick-78-o")
+        shows("chapter-o/1", "Episode 1")
+        app.missing("chapter-a/1")
     }
 
     @Test

@@ -17,10 +17,13 @@ const val TEST_SOURCE = "https://source.test"
 
 /**
  * A source on Mihon's extension API with ids, titles and a site Atsumaru could not produce. Its
- * search, chapters and pages answer the JSON of [mangas], [chapters] and [pages].
+ * search and chapters answer the JSON of [mangas] and [chapters].
  */
-class TestSource(private val label: String = "Test Source", private val key: Long = 77L) :
-    KeiSource() {
+class TestSource(
+    private val label: String = "Test Source",
+    private val key: Long = 77L,
+    private val site: String = TEST_SOURCE,
+) : KeiSource() {
     override val name: String
         get() = label
 
@@ -31,7 +34,7 @@ class TestSource(private val label: String = "Test Source", private val key: Lon
         get() = key
 
     override val baseUrl: String
-        get() = TEST_SOURCE
+        get() = site
 
     override suspend fun getPopularManga(page: Int): MangasPage =
         throw UnsupportedOperationException()
@@ -78,12 +81,7 @@ class TestSource(private val label: String = "Test Source", private val key: Lon
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> =
-        client
-            .get("$baseUrl/chapter/${chapter.url}", Fetch.XHR)
-            .parseAs<List<String>>()
-            .mapIndexed { index, image ->
-                Page(index, imageUrl = image)
-            }
+        throw UnsupportedOperationException()
 
     @Serializable private class Hit(val url: String, val title: String)
 

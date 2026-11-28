@@ -10,9 +10,16 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
+import org.junit.Assert.assertEquals
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 
-/** Answers every request from stubs: the stub with the longest URL prefix wins. */
-class FakeNetwork : Interceptor {
+/**
+ * Answers every request from stubs: the stub with the longest URL prefix wins. As a rule, it fails
+ * the test on any request no stub answered.
+ */
+class FakeNetwork : Interceptor, TestRule {
     data class Request(
         val method: String,
         val url: String,
@@ -41,6 +48,14 @@ class FakeNetwork : Interceptor {
 
     val idle: Boolean
         get() = inFlight.get() == 0
+
+    override fun apply(base: Statement, description: Description): Statement =
+        object : Statement() {
+            override fun evaluate() {
+                base.evaluate()
+                assertEquals("unstubbed requests", emptyList<String>(), unstubbed)
+            }
+        }
 
     fun answer(url: String, status: Int, json: String) {
         synchronized(stubs) { stubs[url] = Stub(status, json) }

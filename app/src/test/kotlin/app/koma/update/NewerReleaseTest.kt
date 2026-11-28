@@ -7,12 +7,13 @@ import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Rule
 import org.junit.Test
 
 private const val LATEST = "https://api.github.com/repos/antoine-bouteiller/koma/releases/latest"
 
 class NewerReleaseTest {
-    private val network = FakeNetwork()
+    @get:Rule val network = FakeNetwork()
     private val http = httpClient().newBuilder().addInterceptor(network).build()
 
     private fun latest(tag: String, asset: String = "koma.apk") =
@@ -23,9 +24,10 @@ class NewerReleaseTest {
         )
 
     @Test
-    fun `a newer stable release is offered`() {
+    fun `a newer stable release is offered, asking GitHub as koma`() {
         latest("v0.2.0")
         assertEquals(Release("0.2.0", "https://example.com/koma.apk"), newerRelease(http, "0.1.0"))
+        assertEquals("koma", network.requests.single().headers["User-Agent"])
     }
 
     @Test
@@ -39,13 +41,6 @@ class NewerReleaseTest {
     fun `no release yet offers nothing`() {
         network.answer(LATEST, 404, """{"message":"Not Found"}""")
         assertNull(newerRelease(http, "0.1.0"))
-    }
-
-    @Test
-    fun `GitHub is asked as koma`() {
-        network.answer(LATEST, 404, "{}")
-        newerRelease(http, "0.1.0")
-        assertEquals("koma", network.requests.single().headers["User-Agent"])
     }
 
     @Test

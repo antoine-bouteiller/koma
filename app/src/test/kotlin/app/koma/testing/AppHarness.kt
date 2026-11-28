@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.koma.AppContainer
 import app.koma.data.AutoUpdate
@@ -53,7 +54,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import okhttp3.Dispatcher
-import org.junit.Assert.assertEquals
 import org.junit.rules.RuleChain
 import org.junit.rules.TemporaryFolder
 import org.junit.rules.TestRule
@@ -102,6 +102,7 @@ class AppHarness : TestRule {
     var sources: () -> List<CatalogSource> = { emptyList() }
 
     private var running by mutableStateOf<AppContainer?>(null)
+    private var driver: SqlDriver? = null
     private var backDispatcher: OnBackPressedDispatcher? = null
 
     /** The running app's dependencies. */
@@ -114,6 +115,7 @@ class AppHarness : TestRule {
 
     override fun apply(base: Statement, description: Description): Statement =
         RuleChain.outerRule(folder)
+            .around(network)
             .around(compose)
             .apply(
                 object : Statement() {
@@ -123,7 +125,6 @@ class AppHarness : TestRule {
                         // Nor has MangaBaka any read.
                         network.answer(EVENTS, 200, events(50, "end", false))
                         base.evaluate()
-                        assertEquals("unstubbed requests", emptyList<String>(), network.unstubbed)
                     }
                 },
                 description,
@@ -134,6 +135,8 @@ class AppHarness : TestRule {
         val http =
             httpClient().newBuilder().dispatcher(Dispatcher(Inline)).addInterceptor(network).build()
         val clock = Clock.fixed(epoch, ZoneOffset.UTC)
+        val sql = AndroidSqliteDriver(KomaDatabase.Schema, context, database.absolutePath)
+        driver = sql
         lateinit var built: AppContainer
         var update: Job? = null
         built =
@@ -156,12 +159,7 @@ class AppHarness : TestRule {
                             )
                         }
                         .build(),
-                driver =
-                    AndroidSqliteDriver(
-                        KomaDatabase.Schema,
-                        context,
-                        database.absolutePath,
-                    ),
+                driver = sql,
                 backend = backend ?: MangaBakaBackend(http, secrets, browser, clock),
                 sources = sources(),
                 preferences = preferences,
@@ -213,11 +211,11 @@ class AppHarness : TestRule {
 
     /** Quits and opens the app again, over the same database file and secrets. */
     fun reload() {
-        val old = container
+        val old = checkNotNull(driver) { "The app is not running." }
         // Disposed first, so the saved state is in before the new app reads it.
         running = null
         awaitIdle()
-        old.driver.close()
+        old.close()
         running = newContainer()
         awaitIdle()
     }

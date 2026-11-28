@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,10 +30,15 @@ class AccountRepositoryTest {
         library.sync()
         account.loadUserName()
         assertEquals("shelf-reader", account.userName.value)
-        account.signOut()
-        assertFalse(account.sessions.value.signedIn)
+        val ending = backend.hold("signOut")
+        val signingOut = launch { account.signOut() }
+        runCurrent()
+        assertTrue(account.sessions.value.signedIn)
         assertEquals(Library(false, emptyList()), library.library.first())
         assertNull(account.userName.value)
+        ending.complete(Unit)
+        signingOut.join()
+        assertFalse(account.sessions.value.signedIn)
     }
 
     @Test

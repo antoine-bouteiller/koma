@@ -13,15 +13,10 @@ class AppTest {
     @get:Rule val app = AppHarness()
 
     @Test
-    fun `the app opens on the Library tab`() {
+    fun `the app opens on the Library tab, and each tab opens its own screen`() {
         app.launch()
         app.selected("tab-library")
         app.text("title-library", "Library")
-    }
-
-    @Test
-    fun `each tab opens its own screen`() {
-        app.launch()
         app.tap("tab-updates")
         app.selected("tab-updates")
         app.text("title-updates", "Updates")
@@ -31,6 +26,7 @@ class AppTest {
         app.tap("tab-discover")
         app.selected("tab-discover")
         app.text("title-discover", "Discover")
+        app.has("empty-discover")
         app.tap("tab-settings")
         app.selected("tab-settings")
         app.text("title-settings", "Settings")
@@ -62,13 +58,6 @@ class AppTest {
     fun `back from the Library closes the app`() {
         app.launch()
         assertTrue(app.backClosesApp)
-    }
-
-    @Test
-    fun `an empty tab says what will show up there`() {
-        app.launch()
-        app.tap("tab-discover")
-        app.has("empty-discover")
     }
 
     @Test

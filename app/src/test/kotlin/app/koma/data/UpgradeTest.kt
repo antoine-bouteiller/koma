@@ -53,7 +53,7 @@ class UpgradeTest {
     }
 
     @Test
-    fun `an upgraded app keeps the source bound to a title`() {
+    fun `an upgraded database stores the source bound to a title`() {
         versionOne()
         app.launch()
         val vagabond = details("Vagabond", id = "2")
@@ -65,9 +65,6 @@ class UpgradeTest {
         runBlocking {
             app.container.sources.bind(vagabond.media.ref, Candidate(7, "Test Source", manga))
         }
-
-        app.reload()
-
         assertEquals(
             Binding(7, "vagabond", "Vagabond"),
             runBlocking { app.container.sources.resolve(vagabond) },

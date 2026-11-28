@@ -80,8 +80,6 @@ class MangaBakaAuth(
     /** The session, updated at each sign-in, sign-out and end. */
     val sessions: StateFlow<Session> = mutableSessions.asStateFlow()
 
-    suspend fun session(): Session = sessions.value
-
     suspend fun signIn(): SignInResult {
         val meta =
             try {

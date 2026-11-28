@@ -4,7 +4,6 @@ import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.koma.AppContainer
 import app.koma.data.KomaDatabase
 import app.koma.data.httpClient
-import app.koma.testing.AppHarness
 import app.koma.testing.FakeBackend
 import app.koma.testing.FakeNetwork
 import app.koma.testing.FakePermissions
@@ -33,7 +32,7 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class SourceRuntimeTest {
-    @get:Rule val app = AppHarness()
+    @get:Rule val network = FakeNetwork()
 
     @Test
     fun `the source client adds the interceptors extensions check for, in Mihon's order`() {
@@ -51,15 +50,13 @@ class SourceRuntimeTest {
 
     @Test
     fun `a keiyoushi source requests through the app's client with its own headers`() {
-        val source = TestSource()
-        app.sources = { listOf(CatalogSource(source)) }
-        app.network.answer("$TEST_SOURCE/search?q=Pluto", 200, mangas("p" to "Pluto"))
-        app.launch()
+        network.answer("$TEST_SOURCE/search?q=Pluto", 200, mangas("p" to "Pluto"))
+        val source = container(network).sources.source(77)!!
 
         val found = runBlocking { source.getSearchManga(1, "Pluto", FilterList()) }
 
         assertEquals(listOf("Pluto"), found.mangas.map { it.title })
-        val request = app.network.requests.single { it.url.startsWith(TEST_SOURCE) }
+        val request = network.requests.single()
         assertEquals(USER_AGENT, request.headers["User-Agent"])
         assertEquals("$TEST_SOURCE/", request.headers["Referer"])
     }
@@ -104,11 +101,9 @@ class SourceRuntimeTest {
 
     @Test
     fun `a page image loads through the source and fails on a reply that is not 2xx`() {
-        val source = TestSource()
-        app.sources = { listOf(CatalogSource(source)) }
-        app.network.answer("$TEST_SOURCE/images/1.webp", 200, "image")
-        app.network.answer("$TEST_SOURCE/images/2.webp", 404, "")
-        app.launch()
+        network.answer("$TEST_SOURCE/images/1.webp", 200, "image")
+        network.answer("$TEST_SOURCE/images/2.webp", 404, "")
+        val source = container(network).sources.source(77)!!
 
         val image = runBlocking {
             source.getImage(Page(0, imageUrl = "$TEST_SOURCE/images/1.webp"))

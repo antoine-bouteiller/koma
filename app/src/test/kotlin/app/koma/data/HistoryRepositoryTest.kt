@@ -17,13 +17,14 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class HistoryRepositoryTest {
-    private val network = FakeNetwork()
+    @get:Rule val network = FakeNetwork()
     private val backend =
         MangaBakaBackend(
             httpClient().newBuilder().addInterceptor(network).build(),

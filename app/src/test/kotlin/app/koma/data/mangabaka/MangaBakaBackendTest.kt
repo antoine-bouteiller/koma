@@ -22,15 +22,17 @@ import app.koma.testing.upsert
 import java.io.IOException
 import java.time.Clock
 import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class MangaBakaBackendTest {
-    private val network = FakeNetwork()
+    @get:Rule val network = FakeNetwork()
     private val backend =
         MangaBakaBackend(
             httpClient().newBuilder().addInterceptor(network).build(),
@@ -104,8 +106,11 @@ class MangaBakaBackendTest {
     fun `media is looked up 50 ids at a time`() = runTest {
         network.answer(BATCH, 200, batch())
         backend.media((1..120).map(::ref))
-        val ids = network.requested(BATCH).map { it.split("id=").size - 1 }
-        assertEquals(listOf(50, 50, 20), ids)
+        val ids = network.requested(BATCH).map { it.toHttpUrl().queryParameterValues("id") }
+        assertEquals(
+            listOf((1..50), (51..100), (101..120)).map { chunk -> chunk.map { "$it" } },
+            ids,
+        )
     }
 
     @Test
@@ -127,7 +132,6 @@ class MangaBakaBackendTest {
             mapOf(ref(245) to ref(234), ref(244) to ref(234)),
             backend.replacements(listOf(ref(245), ref(234), ref(1), ref(999))),
         )
-        assertEquals(emptyList<String>(), network.unstubbed)
         assertTrue(network.requests.all { it.headers["Authorization"] == null })
     }
 
@@ -149,7 +153,6 @@ class MangaBakaBackendTest {
             network.answer("$SERIES/234?schema=full", status, reply)
             assertTrue(failure { backend.replacements(listOf(ref(245))) } is IOException)
         }
-        assertEquals(emptyList<String>(), network.unstubbed)
     }
 
     @Test
