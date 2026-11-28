@@ -42,7 +42,7 @@ class AnyBackendTest {
 
     @Test
     fun `the library shelves the backend's statuses`() {
-        backend.file(alpha, ListStatus.Planning)
+        backend.file(alpha, ListStatus.Rereading)
         backend.file(beta, ListStatus.Dropped)
         launch()
         assertEquals(listOf("manga-α-1"), app.childTags("library-reading"))
@@ -75,7 +75,7 @@ class AnyBackendTest {
 
     @Test
     fun `the title screen shows the backend's facts and files the title there`() {
-        backend.file(alpha, ListStatus.Planning)
+        backend.file(alpha, ListStatus.Reading)
         launch()
         app.tap("manga-α-1")
         app.text("title-rating", "4.5")

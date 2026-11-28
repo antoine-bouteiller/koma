@@ -110,7 +110,7 @@ fun ShelfPager(
                 title,
                 message,
                 Modifier.padding(padding)
-                    .testTag(if (shelf.id == "archived") "empty-archived" else "empty-library"),
+                    .testTag(if (shelf.id == "reading") "empty-library" else "empty-${shelf.id}"),
             )
         } else {
             val grid = rememberLazyGridState()

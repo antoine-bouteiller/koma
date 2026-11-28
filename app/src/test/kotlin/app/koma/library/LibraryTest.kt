@@ -98,7 +98,7 @@ class LibraryTest {
                 "c1",
                 false,
                 *(1..30).map { upsert(it, "reading", "2026-01-01T00:00:00Z") }.toTypedArray(),
-                upsert(31, "completed", "2026-01-01T00:00:00Z"),
+                upsert(31, "paused", "2026-01-01T00:00:00Z"),
             ),
         )
         app.network.answer(
@@ -186,7 +186,7 @@ class LibraryTest {
                 "p2",
                 true,
                 upsert(1, "reading", "2026-01-01T00:00:00Z"),
-                upsert(2, "plan_to_read", "2026-01-03T00:00:00Z"),
+                upsert(2, "rereading", "2026-01-03T00:00:00Z"),
                 upsert(3, "completed", "2026-01-02T00:00:00Z"),
             ),
         )
@@ -214,10 +214,11 @@ class LibraryTest {
         app.network.answer("$SERIES/1?schema=full", 404, """{"status":404}""")
         app.launch()
         assertEquals(listOf("manga-4", "manga-2"), app.childTags("library-reading"))
-        assertEquals(listOf("manga-3"), app.childTags("library-archived"))
         app.text("manga-4", "Monster")
         app.missing("manga-1")
         app.missing("manga-5")
+        app.tap("shelf-archived")
+        assertEquals(listOf("manga-3"), app.childTags("library-archived"))
     }
 
     @Test
@@ -231,7 +232,7 @@ class LibraryTest {
                 false,
                 upsert(1, "reading", "2026-01-05T00:00:00Z"),
                 upsert(2, "reading", "2026-01-03T00:00:00Z"),
-                upsert(3, "plan_to_read", "2026-01-04T00:00:00Z"),
+                upsert(3, "rereading", "2026-01-04T00:00:00Z"),
                 upsert(4, "reading", "2026-01-01T00:00:00Z"),
             ),
         )
@@ -399,7 +400,7 @@ class LibraryTest {
     }
 
     @Test
-    fun `the archived shelf lists completed, paused and dropped titles`() {
+    fun `the later shelf lists planned and paused titles, the archived shelf completed and dropped`() {
         app.signedIn()
         app.network.answer(
             CHANGES,
@@ -411,6 +412,7 @@ class LibraryTest {
                 upsert(5, "completed", "2026-01-04T00:00:00Z"),
                 upsert(6, "paused", "2026-01-03T00:00:00Z"),
                 upsert(7, "dropped", "2026-01-02T00:00:00Z"),
+                upsert(8, "plan_to_read", "2026-01-05T00:00:00Z"),
             ),
         )
         app.network.answer(
@@ -421,12 +423,16 @@ class LibraryTest {
                 series(5, "Pluto"),
                 series(6, "Monster"),
                 series(7, "Vinland"),
+                series(8, "Vagabond"),
             ),
         )
         app.launch()
         assertEquals(listOf("manga-1"), app.childTags("library-reading"))
+        app.tap("shelf-later")
+        app.selected("shelf-later")
+        assertEquals(listOf("manga-8", "manga-6"), app.childTags("library-later"))
         app.tap("shelf-archived")
         app.selected("shelf-archived")
-        assertEquals(listOf("manga-5", "manga-6", "manga-7"), app.childTags("library-archived"))
+        assertEquals(listOf("manga-5", "manga-7"), app.childTags("library-archived"))
     }
 }

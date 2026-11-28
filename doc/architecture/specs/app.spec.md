@@ -2,7 +2,7 @@
 title: Koma
 status: amended
 author: Antoine Bouteiller
-date: 2026-11-26
+date: 2026-11-28
 module:
   - app/src/main/AndroidManifest.xml
   - app/src/main/res/
@@ -70,6 +70,7 @@ MangaBaka without a manual step. Koma is a personal Android app in Kotlin and Je
 | `[KD-2.1]` Host | Android only (`[NG-1]`) | Scope choice for a personal app. Only the UI and the platform seams depend on Android (`[PI-2.2]`). |
 | `[KD-8.1]` Library | The backend library grouped by status, cached in SQLite. Read whole once through `changes(null)`, then kept current with a stored cursor. A refused cursor (`ExpiredCursorException`) triggers one full read. A backend without a changes feed refuses every cursor. | `[NG-2]`. The feed carries removals, so the cache never keeps a deleted entry. One member serves backends with and without a feed. |
 | ~~`[KD-31]` Library refresh~~ | ~~The library syncs, then updates its titles' chapters (`doc/architecture/specs/sources/sources.spec.md` `[CT-22]`), when the user pulls the Library down, when it first shows after a sign-in in this process, and while it was never synced. A launch over a synced library sends no request for it.~~ | ~~Mihon's model: a launch costs no request, and the user decides when the library and its chapters refresh. The first update after a sign-in fetches every title's chapters once.~~ |
+| `[KD-41]` Library shelves | Three shelves, in order: Reading holds `Reading` and `Rereading`, Later holds `Planning` and `Paused`, and Archived holds `Completed` and `Dropped`. `Considering` shows on none. | Reading shows only the titles being read, whose chapters a library update refetches (`doc/architecture/specs/sources/sources.spec.md` `[KD-32]`). Titles the user means to start or resume wait apart from those finished or abandoned. |
 | `[KD-31.1]` Library refresh | The library syncs, then starts the background chapter update (`doc/architecture/specs/sources/sources.spec.md` `[CT-22.2]`), when the user pulls the Library down, when it first shows after a sign-in in this process, and while it was never synced. The Library shows its refresh indicator only during the sync, and a notification shows the chapter update's progress. A launch over a synced library sends no request for it. | Mihon's model: a launch costs no request, the user decides when the library and its chapters refresh, and a long chapter update neither holds the screen nor stops when the app leaves the foreground. The first update after a sign-in fetches every title's chapters once. |
 | `[KD-21]` Repositories | `MediaRepository`, `LibraryRepository`, `HistoryRepository` and `AccountRepository` in `app.koma.data`, one instance each, built by `AppContainer` (`[CT-10.5]`). Library and history sync run inside them. | Android's data-layer guidance: one repository per kind of data, over the network and the database. Any screen reuses the same data. |
 | `[KD-22]` Backend name in copy | UI strings that name the backend read `Backend.name`. | Replacing the backend touches no screen. |

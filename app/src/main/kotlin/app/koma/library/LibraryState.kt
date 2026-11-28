@@ -24,16 +24,9 @@ private class ShelfRule(val id: String, val title: String, val statuses: Set<Lis
 
 private val SHELVES =
     listOf(
-        ShelfRule(
-            "reading",
-            "Reading",
-            setOf(ListStatus.Reading, ListStatus.Planning, ListStatus.Rereading),
-        ),
-        ShelfRule(
-            "archived",
-            "Archived",
-            setOf(ListStatus.Completed, ListStatus.Paused, ListStatus.Dropped),
-        ),
+        ShelfRule("reading", "Reading", setOf(ListStatus.Reading, ListStatus.Rereading)),
+        ShelfRule("later", "Later", setOf(ListStatus.Planning, ListStatus.Paused)),
+        ShelfRule("archived", "Archived", setOf(ListStatus.Completed, ListStatus.Dropped)),
     )
 
 /** Each shelf of [library], in its order, without novels. */
@@ -88,8 +81,8 @@ fun libraryState(
 
 /** An empty shelf's title and what will show up there. */
 fun emptyShelf(id: String, backend: String): Pair<String, String> =
-    if (id == "archived") {
-        "Nothing archived" to "Your completed, paused and dropped titles show up here."
-    } else {
-        "Your library is empty" to "The titles you track on $backend show up here."
+    when (id) {
+        "later" -> "Nothing for later" to "Your planned and paused titles show up here."
+        "archived" -> "Nothing archived" to "Your completed and dropped titles show up here."
+        else -> "Your library is empty" to "The titles you track on $backend show up here."
     }

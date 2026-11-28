@@ -70,6 +70,13 @@ class LibraryUpdateTest {
     private fun unmatched(id: Int) =
         app.compose.onNodeWithTag("unmatched-$id", useUnmergedTree = true)
 
+    /** Runs [check] on the Archived shelf, which Pluto is on, then goes back to Reading. */
+    private fun archived(check: () -> Unit) {
+        app.tap("shelf-archived")
+        check()
+        app.tap("shelf-reading")
+    }
+
     /** Runs what the periodic work runs, on the main looper the harness's work runs on. */
     private fun scheduledUpdate() {
         MainScope().launch { app.container.updater.refresh() }
@@ -134,7 +141,7 @@ class LibraryUpdateTest {
         )
         app.launch()
         unread(1).onChild().assertTextEquals("3")
-        unread(2).assertDoesNotExist()
+        archived { unread(2).assertDoesNotExist() }
 
         app.tap("manga-1")
         app.tap("title-scanlators")
@@ -156,18 +163,18 @@ class LibraryUpdateTest {
         library()
         app.network.answer("$TEST_SOURCE/search?q=Pluto", 500, "{}")
         app.launch()
-        unmatched(2).assertDoesNotExist()
+        archived { unmatched(2).assertDoesNotExist() }
         assertEquals(listOf(emptyList<String>()), app.unmatched)
 
         app.network.answer("$TEST_SOURCE/search?q=Pluto", 200, mangas("pluto" to "Pluto 2"))
         pull()
-        unmatched(2).assertExists()
+        archived { unmatched(2).assertExists() }
         unmatched(1).assertDoesNotExist()
         assertEquals(listOf("Pluto"), app.unmatched.last())
 
         app.network.answer("$TEST_SOURCE/search?q=Pluto", 200, mangas("pluto" to "Pluto"))
         pull()
-        unmatched(2).assertDoesNotExist()
+        archived { unmatched(2).assertDoesNotExist() }
         assertEquals(emptyList<String>(), app.unmatched.last())
     }
 
