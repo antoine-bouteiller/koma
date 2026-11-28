@@ -18,6 +18,20 @@ fun formatDay(at: Instant, now: Instant, zone: ZoneId, locale: Locale): String {
     }
 }
 
+/**
+ * How long ago [at]'s day was, as Today, Yesterday or "3 days ago", up to a week before [now]'s
+ * day; else a medium date. A day after [now]'s is Today.
+ */
+fun formatRecentDay(at: Instant, now: Instant, zone: ZoneId, locale: Locale): String {
+    val day = at.atZone(zone).toLocalDate()
+    return when (val days = ChronoUnit.DAYS.between(day, now.atZone(zone).toLocalDate())) {
+        in Long.MIN_VALUE..0L -> "Today"
+        1L -> "Yesterday"
+        in 2L..7L -> "$days days ago"
+        else -> DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(day)
+    }
+}
+
 /** [at]'s short time of day, such as 10:00 AM. */
 fun formatTime(at: Instant, zone: ZoneId, locale: Locale): String =
     DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)

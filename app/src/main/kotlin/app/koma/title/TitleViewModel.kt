@@ -14,6 +14,7 @@ import app.koma.ui.theme.seedColor
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
+import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,7 +72,13 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
                     ::Screen,
                 ),
             ) { media, entry, details, (load, s, chapters, pulled, excluded) ->
-                val read = readChapters(chapters, entry?.progress)
+                val read =
+                    datedChapters(
+                        readChapters(chapters, entry?.progress),
+                        container.clock.instant(),
+                        container.zone(),
+                        Locale.getDefault(),
+                    )
                 titleState(
                         backend,
                         media,

@@ -75,6 +75,7 @@ class TestSource(
                     name = it.name
                     chapter_number = it.number
                     scanlator = it.scanlator
+                    date_upload = it.uploaded
                 }
             },
         )
@@ -91,6 +92,7 @@ class TestSource(
         val name: String,
         val number: Float,
         val scanlator: String? = null,
+        val uploaded: Long = 0,
     )
 }
 
@@ -98,7 +100,13 @@ class TestSource(
 fun mangas(vararg hits: Pair<String, String>) =
     hits.joinToString(",", "[", "]") { (url, title) -> """{"url":"$url","title":"$title"}""" }
 
-fun chapter(url: String, name: String, number: Float, scanlator: String? = null) =
-    """{"url":"$url","name":"$name","number":$number,"scanlator":${scanlator?.let { "\"$it\"" } ?: "null"}}"""
+fun chapter(
+    url: String,
+    name: String,
+    number: Float,
+    scanlator: String? = null,
+    uploaded: Long = 0,
+) =
+    """{"url":"$url","name":"$name","number":$number,"scanlator":${scanlator?.let { "\"$it\"" } ?: "null"},"uploaded":$uploaded}"""
 
 fun chapters(vararg chapters: String) = chapters.joinToString(",", "[", "]")

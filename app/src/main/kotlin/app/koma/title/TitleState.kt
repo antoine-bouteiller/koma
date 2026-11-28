@@ -12,7 +12,11 @@ import app.koma.data.Tag
 import app.koma.data.chapterNumber
 import app.koma.data.isChapterRead
 import app.koma.data.withoutOutdatedParts
+import app.koma.ui.formatRecentDay
 import eu.kanade.tachiyomi.source.model.SChapter
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Locale
 import kotlin.math.round
 
 /** A library status the title can be filed under. */
@@ -96,13 +100,23 @@ data class ChapterRow(
     val number: Double?,
     /** Whether the user's progress covers it. */
     val read: Boolean = false,
+    /** When the source says it was uploaded (epoch ms); 0 when it does not say. */
+    val uploaded: Long = 0,
+    /** [uploaded]'s day, as [formatRecentDay] says it; null when unknown. */
+    val date: String? = null,
 )
 
 /** A source manga the title can be bound to. */
 data class Pick(val key: String, val source: String, val title: String)
 
 fun chapterRow(chapter: SChapter) =
-    ChapterRow(chapter.url, chapter.name, chapter.scanlator, number(chapter))
+    ChapterRow(
+        chapter.url,
+        chapter.name,
+        chapter.scanlator,
+        number(chapter),
+        uploaded = chapter.date_upload,
+    )
 
 fun number(chapter: SChapter): Double? = chapterNumber(chapter.chapter_number)
 
@@ -114,6 +128,24 @@ fun readChapters(chapters: Chapters?, progress: Double?): Chapters? =
             chapters =
                 chapters.chapters.map { row ->
                     row.copy(read = isChapterRead(row.number, progress))
+                }
+        )
+
+/** [chapters] with each chapter's upload day as of [now]. */
+fun datedChapters(chapters: Chapters?, now: Instant, zone: ZoneId, locale: Locale): Chapters? =
+    if (chapters !is Chapters.Bound) chapters
+    else
+        chapters.copy(
+            chapters =
+                chapters.chapters.map { row ->
+                    row.copy(
+                        date =
+                            row.uploaded
+                                .takeIf { it > 0 }
+                                ?.let {
+                                    formatRecentDay(Instant.ofEpochMilli(it), now, zone, locale)
+                                }
+                    )
                 }
         )
 

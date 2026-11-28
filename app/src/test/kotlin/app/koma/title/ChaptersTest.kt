@@ -26,6 +26,7 @@ import app.koma.testing.fullSeries
 import app.koma.testing.mangas
 import app.koma.testing.series
 import app.koma.testing.upsert
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +35,8 @@ import org.robolectric.RobolectricTestRunner
 
 private const val FIRST = "$TEST_SOURCE/search?q=Solo%20Leveling"
 private const val OTHER_SOURCE = "https://other.test"
+private val DEC_29 = Instant.parse("2025-12-29T20:00:00Z").toEpochMilli()
+private val NOV_1 = Instant.parse("2025-11-01T08:00:00Z").toEpochMilli()
 private const val SECOND = "$TEST_SOURCE/search?q=Na%20Honjaman%20Level%20Up"
 
 @RunWith(RobolectricTestRunner::class)
@@ -74,13 +77,18 @@ class ChaptersTest {
         app.network.answer(
             "$TEST_SOURCE/manga/b",
             200,
-            chapters(chapter("b/2", "Chapter 2", 2f, "Team Z"), chapter("b/1", "Chapter 1", 1f)),
+            chapters(
+                chapter("b/3", "Chapter 3", 3f, "Team Z", uploaded = DEC_29),
+                chapter("b/2", "Chapter 2", 2f, "Team Z"),
+                chapter("b/1", "Chapter 1", 1f, uploaded = NOV_1),
+            ),
         )
         app.launch()
         open()
 
+        shows("chapter-b/3", "Chapter 3", "3 days ago • Team Z")
         shows("chapter-b/2", "Chapter 2", "Team Z")
-        shows("chapter-b/1", "Chapter 1")
+        shows("chapter-b/1", "Chapter 1", "Nov 1, 2025")
         app.missing("chapters-change")
     }
 

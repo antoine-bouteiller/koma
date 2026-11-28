@@ -266,7 +266,9 @@ source, the title screen offers no binding action.
 The title screen's header offers a scanlator filter while the bound chapters name a scanlator. It
 lists them, and hides the chapters of each one the user unchecks, through `showScanlator`. A
 chapter that names no scanlator always shows. The title screen leaves out outdated part chapters
-(`[KD-36]`).
+(`[KD-36]`). Under each chapter's name, its upload day precedes its scanlator, as `<day> • <scanlator>`:
+Today, Yesterday or "N days ago" up to a week back, else a medium date (`formatRecentDay` in
+`app.koma.ui`). A chapter whose source gives no upload date shows only its scanlator.
 
 `resolve(details)`:
 

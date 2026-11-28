@@ -26,6 +26,18 @@ class FormatDayTest {
     }
 
     @Test
+    fun `a day up to a week ago is relative, an earlier one a medium date`() {
+        val recent = { at: String ->
+            formatRecentDay(Instant.parse(at), now, ZoneId.of("UTC"), Locale.US)
+        }
+        assertEquals("Today", recent("2026-01-02T08:00:00Z"))
+        assertEquals("Today", recent("2026-01-01T00:00:00Z"))
+        assertEquals("Yesterday", recent("2025-12-31T23:59:59Z"))
+        assertEquals("7 days ago", recent("2025-12-25T00:00:00Z"))
+        assertEquals("Dec 24, 2025", recent("2025-12-24T23:59:59Z"))
+    }
+
+    @Test
     fun `the day is the zone's`() {
         // 23:30 UTC on Dec 31 is already Jan 1 in Paris.
         assertEquals("Today", day("2025-12-31T23:30:00Z", paris))

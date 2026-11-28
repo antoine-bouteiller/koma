@@ -96,7 +96,8 @@ fun LazyListScope.chapters(chapters: Chapters, model: TitleViewModel) {
             items(chapters.chapters, key = { "chapter-${it.key}" }) { chapter ->
                 Line(
                     chapter.name,
-                    chapter.scanlator,
+                    listOfNotNull(chapter.date, chapter.scanlator?.ifEmpty { null })
+                        .joinToString(" • "),
                     Modifier.testTag("chapter-${chapter.key}"),
                     read = chapter.read,
                 )
@@ -156,6 +157,7 @@ private fun Line(name: String, detail: String?, modifier: Modifier, read: Boolea
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant.copy(alpha = alpha),
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

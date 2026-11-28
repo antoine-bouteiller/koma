@@ -126,8 +126,8 @@ class AtsumaruTest {
         app.launch()
         app.tap("manga-3397")
 
-        shows("chapter-B/c5z", "Chapter 5.0", "Z")
-        shows("chapter-B/c55x", "Chapter 5.5", "X")
+        shows("chapter-B/c5z", "Chapter 5.0", "Jan 3, 1970 • Z")
+        shows("chapter-B/c55x", "Chapter 5.5", "Jan 2, 1970 • X")
         app.missing("chapter-B/c5y")
         app.missing("chapter-B/c5x")
     }
