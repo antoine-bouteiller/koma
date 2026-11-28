@@ -73,9 +73,9 @@ proves the match before binding it.
   update fetches the chapters of every title being read, and those of other titles once. A launch
   over a synced library sends no library or chapter request. — demonstrated by `[VC-20]`,
   `[VC-21]`
-- `[SO-15]` The library's refresh indicator shows only while the library syncs. Its chapters then
-  update in the background, under a notification that names the title being updated and its
-  position. — demonstrated by `[VC-22]`
+- `[SO-15]` The library's refresh indicator shows only while the library syncs. A notification
+  shows from the start of the update: the sync, then each title whose chapters it fetches, by name
+  and position. — demonstrated by `[VC-22]`
 - `[SO-16]` A Library cover shows how many of its title's chapters are unread, and the count
   follows the user's progress and scanlator filter. — demonstrated by `[VC-23]`
 - `[SO-17]` A library update notifies the titles it found no source for, and their Library covers
@@ -386,8 +386,13 @@ Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/LibraryUpdater.kt`,
 ```kotlin
 package app.koma.data
 
+/** What a library update is doing. */
+sealed interface UpdateStep {
+    data object Sync : UpdateStep    // syncing the library and the newer reads
+}
+
 /** The library title a chapter update is on: the [position]th of [total], counted from 1. */
-data class ChapterUpdate(val title: String, val position: Int, val total: Int)
+data class ChapterUpdate(val title: String, val position: Int, val total: Int) : UpdateStep
 
 /** The chapters an update found on [title], by their source's names, in its order. */
 data class FoundChapters(val title: String, val chapters: List<String>)
@@ -399,12 +404,14 @@ class LibraryUpdater(
     store: Store, library: LibraryRepository, history: HistoryRepository,
     media: MediaRepository, sources: SourceRepository,
 ) {
+    val syncing: StateFlow<Boolean>      // sync() runs
+    val syncFailed: StateFlow<Boolean>   // the last sync() failed
     suspend fun sync(): Boolean          // library.sync() beside history.syncNewer(); false when the library failed
-    suspend fun refresh(onTitle: suspend (ChapterUpdate) -> Unit = {}): UpdateReport  // sync(), then updateChapters() once it succeeds
+    suspend fun refresh(onStep: suspend (UpdateStep) -> Unit = {}): UpdateReport  // announces Sync, sync(), then updateChapters() once it succeeds
     suspend fun updateChapters(onTitle: suspend (ChapterUpdate) -> Unit = {}): UpdateReport
 }
 
-// AppContainer seam: KomaApplication enqueues LibraryUpdateWorker.
+// AppContainer seam: KomaApplication enqueues LibraryUpdateWorker, which runs refresh.
 val startLibraryUpdate: () -> Unit
 ```
 
@@ -425,12 +432,14 @@ val startLibraryUpdate: () -> Unit
    `found`.
 3. A failed request skips its title. Titles load one at a time.
 
-`LibraryUpdateWorker` is a WorkManager `CoroutineWorker`, enqueued as the unique work
-`library-update` with `ExistingWorkPolicy.KEEP`, so a start while an update runs does nothing. It
-runs `updateChapters` on `KomaApplication`'s container, and each announcement replaces its
-foreground notification (`dataSync`, low-importance channel "Library updates"): "Refreshing
-library (position/total)", the title, and a progress bar. The notification ends with the work.
-When Android refuses the foreground service, the update runs without a notification.
+`LibraryUpdateWorker` is a WorkManager `CoroutineWorker`, enqueued as the unique expedited work
+`library-update` with `ExistingWorkPolicy.KEEP`, so a start while an update runs does nothing; out
+of expedited quota, it runs as regular work. It runs `refresh` on `KomaApplication`'s container,
+and each step replaces its foreground notification (`dataSync`, low-importance channel "Library
+updates"): during the sync, "Syncing library", "Getting your changes from <`Backend.name`>" and an
+indeterminate progress bar; then, per title, "Checking for new chapters (position/total)", the
+title, and a progress bar. The notification ends with the work. When Android refuses the
+foreground service, the update runs without a notification.
 
 When the report holds found chapters, the worker then posts a notification on the
 default-importance channel "New chapters": "N new chapters", the titles, and once expanded one line
@@ -444,9 +453,9 @@ Android 13 and later until it is granted.
 media. A Library cover whose title it holds shows a badge in `colorScheme.error` with the error icon,
 tagged `unmatched-<id>`, instead of its unread count.
 
-The library screen runs `updater.sync()` as `doc/architecture/specs/app.spec.md` `[KD-31.1]` says,
-with its refresh indicator, and calls `startLibraryUpdate()` once the sync succeeds. The periodic
-work (`[CT-24]`) runs `refresh`, so it does the same in one run.
+The library screen calls `startLibraryUpdate()` as `doc/architecture/specs/app.spec.md` `[KD-31.1]`
+says. It shows its refresh indicator while `syncing`, and its failed state while the library was
+never synced and `syncFailed`. The periodic work (`[CT-24]`) runs the same worker.
 
 ### [CT-24] Automatic updates
 
@@ -475,9 +484,8 @@ scheduleLibraryUpdate: (AutoUpdate) -> Unit
 ```
 
 `LibraryUpdateWorker.schedule` cancels the unique periodic work `library-update-periodic` when the
-interval is `Off`. Otherwise it enqueues it with `ExistingPeriodicWorkPolicy.UPDATE`, the interval
-a 10-minute flex, and the input `sync = true`, which makes the worker run `refresh` rather than
-`updateChapters`, so the first run comes an interval after turning it on and a change of
+interval is `Off`. Otherwise it enqueues it with `ExistingPeriodicWorkPolicy.UPDATE` and the
+interval a 10-minute flex, so the first run comes an interval after turning it on and a change of
 restrictions keeps the next run's time. Its constraints: `NetworkType.UNMETERED` when `wifiOnly`,
 else `CONNECTED`, then `requiresCharging` and `requiresBatteryNotLow`. Either work skips its run
 while the other's runs in the process.
@@ -543,7 +551,8 @@ Source tests stub each source's API with `FakeNetwork`, through the client sourc
   — demonstrates `[SO-14]`
 - `[VC-22]` Given the library of `[VC-21]`, when the library first opens, then each title's chapter
   request goes out after the background update announced that title, with its position out of 2;
-  a pull then announces only the reading title, as 1 of 1. — demonstrates `[SO-15]`
+  a pull then announces the sync while the library request is in flight, then only the reading
+  title, as 1 of 1. — demonstrates `[SO-15]`
 - `[VC-23]` Given the library of `[VC-21]` with progress 1.1 on the reading title, whose chapters
   are 1, 1.1, 2 by Team Z, 2 by Team Y and one without a number, and progress 1 on the completed
   title, whose only chapter is 1, when the library opens, then the reading title's cover shows 3

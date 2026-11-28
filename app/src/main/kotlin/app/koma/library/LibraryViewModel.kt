@@ -3,8 +3,6 @@ package app.koma.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.koma.AppContainer
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -12,9 +10,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class LibraryViewModel(private val container: AppContainer) : ViewModel() {
-    private val syncing = MutableStateFlow(false)
-    private val lastFailed = MutableStateFlow(false)
-    private var job: Job? = null
     private var openedFor: Int? = null
 
     val backend: String = container.account.backendName
@@ -24,35 +19,24 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
                 container.library.library,
                 container.library.unread,
                 container.library.unmatched,
-                syncing,
-                lastFailed,
+                container.updater.syncing,
+                container.updater.syncFailed,
                 ::libraryState,
             )
             .stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
 
     /**
-     * Syncs the library, then starts its chapter update, when it first shows after a sign-in in
-     * this process, or while it was never synced. Otherwise it waits for [refresh].
+     * Starts the library update, which syncs the library first, when it first shows after a sign-in
+     * in this process, or while it was never synced. Otherwise it waits for [refresh].
      */
     fun open() {
         val session = container.account.signIns
         if (openedFor == session) return
         openedFor = session
-        update { session > 0 || !container.library.synced() }
+        viewModelScope.launch(container.work) {
+            if (session > 0 || !container.library.synced()) container.startLibraryUpdate()
+        }
     }
 
-    fun refresh() = update { true }
-
-    private fun update(wanted: () -> Boolean) {
-        if (job?.isActive == true) return
-        job =
-            viewModelScope.launch(container.work) {
-                if (!wanted()) return@launch
-                syncing.value = true
-                lastFailed.value = false
-                lastFailed.value = !container.updater.sync()
-                syncing.value = false
-                if (!lastFailed.value) container.startLibraryUpdate()
-            }
-    }
+    fun refresh() = container.startLibraryUpdate()
 }

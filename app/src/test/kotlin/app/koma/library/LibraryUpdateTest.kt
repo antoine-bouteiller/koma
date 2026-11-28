@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import app.koma.data.ChapterUpdate
 import app.koma.data.FoundChapters
+import app.koma.data.UpdateStep
 import app.koma.source.CatalogSource
 import app.koma.testing.AppHarness
 import app.koma.testing.BATCH
@@ -316,7 +317,7 @@ class LibraryUpdateTest {
     @Test
     fun `the background update names each title while it loads its chapters`() {
         library()
-        val named = mutableMapOf<String, ChapterUpdate?>()
+        val named = mutableMapOf<String, UpdateStep?>()
         app.network.whileInFlight = { request ->
             if (request.url == READING || request.url == COMPLETED) {
                 named[request.url] = app.libraryUpdates.lastOrNull()
@@ -333,12 +334,23 @@ class LibraryUpdateTest {
     }
 
     @Test
-    fun `the background update counts only the titles whose chapters it fetches`() {
+    fun `a pull's update announces the library sync, then counts only the titles it fetches`() {
         library()
         app.launch()
         app.libraryUpdates.clear()
+        val syncing = mutableListOf<Pair<UpdateStep?, Boolean>>()
+        app.network.whileInFlight = { request ->
+            if (request.url.startsWith(CHANGES)) {
+                syncing += app.libraryUpdates.lastOrNull() to app.container.updater.syncing.value
+            }
+        }
 
         pull()
-        assertEquals(listOf(ChapterUpdate("Solo Leveling", 1, 1)), app.libraryUpdates)
+        assertEquals(listOf(UpdateStep.Sync to true), syncing)
+        assertEquals(false, app.container.updater.syncing.value)
+        assertEquals(
+            listOf(UpdateStep.Sync, ChapterUpdate("Solo Leveling", 1, 1)),
+            app.libraryUpdates,
+        )
     }
 }

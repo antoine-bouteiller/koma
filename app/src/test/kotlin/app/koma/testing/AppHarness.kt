@@ -27,9 +27,9 @@ import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.koma.AppContainer
 import app.koma.data.AutoUpdate
 import app.koma.data.Backend
-import app.koma.data.ChapterUpdate
 import app.koma.data.FoundChapters
 import app.koma.data.KomaDatabase
+import app.koma.data.UpdateStep
 import app.koma.data.httpClient
 import app.koma.data.mangabaka.MangaBakaBackend
 import app.koma.source.CatalogSource
@@ -80,8 +80,8 @@ class AppHarness : TestRule {
     val browser = FakeBrowser()
     /** The APKs handed to Android's installer. */
     val installed = mutableListOf<File>()
-    /** What each background library update announced, in order. */
-    val libraryUpdates = CopyOnWriteArrayList<ChapterUpdate>()
+    /** The steps each background library update announced, in order. */
+    val libraryUpdates = CopyOnWriteArrayList<UpdateStep>()
     /** The titles each background library update found no source for, one list per update. */
     val unmatched = CopyOnWriteArrayList<List<String>>()
     /** The chapters each background library update found, one list per update. */
@@ -172,7 +172,7 @@ class AppHarness : TestRule {
                     if (update?.isActive != true) {
                         update =
                             MainScope().launch {
-                                val report = built.updater.updateChapters(libraryUpdates::add)
+                                val report = built.updater.refresh(libraryUpdates::add)
                                 unmatched += report.unmatched
                                 found += report.found
                             }

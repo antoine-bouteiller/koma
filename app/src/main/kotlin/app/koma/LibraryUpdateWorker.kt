@@ -17,14 +17,15 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
 import app.koma.data.AutoUpdate
 import app.koma.data.ChapterUpdate
 import app.koma.data.FoundChapters
 import app.koma.data.UpdateInterval
+import app.koma.data.UpdateStep
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.sync.Mutex
 
@@ -37,13 +38,10 @@ private const val NOTIFICATION = 1
 private const val UNMATCHED_NOTIFICATION = 2
 private const val FOUND_NOTIFICATION = 3
 private const val FLEX_MINUTES = 10L
-/** Input of a run that syncs the library first, as a pull does before it starts one. */
-private const val SYNC = "sync"
 
 /**
- * Updates the library's chapters in a foreground service whose notification names each title, then
- * notifies the chapters found and the titles no source bound. A scheduled run syncs the library
- * first, as a pull does.
+ * Syncs the library, then updates its chapters, in a foreground service whose notification shows
+ * each step and names each title; then notifies the chapters found and the titles no source bound.
  */
 class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
@@ -57,13 +55,24 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
         }
     }
 
+    // Android before 12 runs expedited work as a foreground service from the start.
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        createProgressChannel()
+        return foregroundInfo(progress(UpdateStep.Sync))
+    }
+
+    private fun createProgressChannel() {
+        NotificationManagerCompat.from(applicationContext)
+            .createNotificationChannel(
+                NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_LOW)
+                    .setName("Library updates")
+                    .build()
+            )
+    }
+
     private suspend fun update(): Result {
         val notifications = NotificationManagerCompat.from(applicationContext)
-        notifications.createNotificationChannel(
-            NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_LOW)
-                .setName("Library updates")
-                .build()
-        )
+        createProgressChannel()
         notifications.createNotificationChannel(
             NotificationChannelCompat.Builder(
                     UNMATCHED_CHANNEL,
@@ -80,10 +89,7 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
                 .setName("New chapters")
                 .build()
         )
-        val updater = (applicationContext as KomaApplication).container.updater
-        val report =
-            if (inputData.getBoolean(SYNC, false)) updater.refresh(::show)
-            else updater.updateChapters(::show)
+        val report = container.updater.refresh(::show)
         if (report.found.isNotEmpty()) notifyFound(notifications, report.found)
         if (report.unmatched.isNotEmpty()) notifyUnmatched(notifications, report.unmatched)
         return Result.success()
@@ -142,30 +148,46 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
         post(notifications, UNMATCHED_NOTIFICATION, notification)
     }
 
-    private suspend fun show(update: ChapterUpdate) {
-        val notification =
+    private val container: AppContainer
+        get() = (applicationContext as KomaApplication).container
+
+    private fun progress(step: UpdateStep): Notification {
+        val builder =
             NotificationCompat.Builder(applicationContext, CHANNEL)
                 .setSmallIcon(R.drawable.ic_refresh)
-                .setContentTitle("Refreshing library (${update.position}/${update.total})")
-                .setContentText(update.title)
-                .setProgress(update.total, update.position - 1, false)
                 .setContentIntent(open())
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-                .build()
-        val info =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ForegroundInfo(
-                    NOTIFICATION,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-                )
-            } else {
-                ForegroundInfo(NOTIFICATION, notification)
-            }
+        when (step) {
+            UpdateStep.Sync ->
+                builder
+                    .setContentTitle("Syncing library")
+                    .setContentText("Getting your changes from ${container.account.backendName}")
+                    .setProgress(0, 0, true)
+            is ChapterUpdate ->
+                builder
+                    .setContentTitle("Checking for new chapters (${step.position}/${step.total})")
+                    .setContentText(step.title)
+                    .setProgress(step.total, step.position - 1, false)
+        }
+        return builder.build()
+    }
+
+    private fun foregroundInfo(notification: Notification): ForegroundInfo =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                NOTIFICATION,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } else {
+            ForegroundInfo(NOTIFICATION, notification)
+        }
+
+    private suspend fun show(step: UpdateStep) {
         try {
-            setForeground(info)
+            setForeground(foregroundInfo(progress(step)))
         } catch (_: IllegalStateException) {
             // Android refuses a foreground service started from the background; the update runs on
             // without its notification.
@@ -181,7 +203,9 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
                 .enqueueUniqueWork(
                     WORK,
                     ExistingWorkPolicy.KEEP,
-                    OneTimeWorkRequestBuilder<LibraryUpdateWorker>().build(),
+                    OneTimeWorkRequestBuilder<LibraryUpdateWorker>()
+                        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                        .build(),
                 )
         }
 
@@ -212,7 +236,6 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
                         TimeUnit.MINUTES,
                     )
                     .setConstraints(constraints)
-                    .setInputData(workDataOf(SYNC to true))
                     .build()
             work.enqueueUniquePeriodicWork(
                 PERIODIC_WORK,

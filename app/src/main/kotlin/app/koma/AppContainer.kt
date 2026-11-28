@@ -79,7 +79,7 @@ class AppContainer(
     /** Hands a downloaded APK to Android's installer, which asks the user to install it. */
     val installApk: (File) -> Unit,
     /**
-     * Runs [LibraryUpdater.updateChapters] in the background, showing its progress and then the
+     * Runs [LibraryUpdater.refresh] in the background, showing each step's progress and then the
      * chapters found and the titles no source bound, unless it already runs.
      */
     val startLibraryUpdate: () -> Unit,

@@ -2,13 +2,22 @@ package app.koma.data
 
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private val FOLLOWED = setOf(ListStatus.Reading, ListStatus.Rereading)
 
+/** What a library update is doing. */
+sealed interface UpdateStep {
+    /** Syncing the library and the newer reads with the backend. */
+    data object Sync : UpdateStep
+}
+
 /** The library title a chapter update is on: the [position]th of [total], counted from 1. */
-data class ChapterUpdate(val title: String, val position: Int, val total: Int)
+data class ChapterUpdate(val title: String, val position: Int, val total: Int) : UpdateStep
 
 /** The chapters an update found on [title], by their source's names, in its order. */
 data class FoundChapters(val title: String, val chapters: List<String>)
@@ -27,16 +36,40 @@ class LibraryUpdater(
     private val media: MediaRepository,
     private val sources: SourceRepository,
 ) {
+    private val _syncing = MutableStateFlow(false)
+    private val _syncFailed = MutableStateFlow(false)
+
+    /** Whether [sync] runs. */
+    val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
+
+    /** Whether the last [sync] failed to sync the library. */
+    val syncFailed: StateFlow<Boolean> = _syncFailed.asStateFlow()
+
     /** Syncs the library, and the newer reads beside it; answers whether the library synced. */
-    suspend fun sync(): Boolean = coroutineScope {
-        // Newer reads reorder the shelves; without them, they keep their order.
-        launch { failed { history.syncNewer() } }
-        !failed { library.sync() }
+    suspend fun sync(): Boolean {
+        _syncing.value = true
+        _syncFailed.value = false
+        try {
+            val synced = coroutineScope {
+                // Newer reads reorder the shelves; without them, they keep their order.
+                launch { failed { history.syncNewer() } }
+                !failed { library.sync() }
+            }
+            _syncFailed.value = !synced
+            return synced
+        } finally {
+            _syncing.value = false
+        }
     }
 
-    /** What a pull on the library runs: [sync], then [updateChapters] once the library synced. */
-    suspend fun refresh(onTitle: suspend (ChapterUpdate) -> Unit = {}): UpdateReport =
-        if (sync()) updateChapters(onTitle) else UpdateReport(emptyList(), emptyList())
+    /**
+     * What a pull on the library runs: [sync], then [updateChapters] once the library synced.
+     * Announces each step to [onStep].
+     */
+    suspend fun refresh(onStep: suspend (UpdateStep) -> Unit = {}): UpdateReport {
+        onStep(UpdateStep.Sync)
+        return if (sync()) updateChapters(onStep) else UpdateReport(emptyList(), emptyList())
+    }
 
     /**
      * Announces each title to [onTitle] before loading its chapters, counting only the titles it
