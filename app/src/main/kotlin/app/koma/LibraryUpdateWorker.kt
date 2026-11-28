@@ -159,6 +159,7 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         when (step) {
             UpdateStep.Sync ->
                 builder
