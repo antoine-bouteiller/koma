@@ -20,8 +20,11 @@ class UpdatesViewModel(private val container: AppContainer) : ViewModel() {
     private val tick = MutableStateFlow(Tick(container.clock.instant(), container.zone()))
 
     val state: StateFlow<UpdatesState> =
-        combine(container.library.newChapters, tick) { found, t ->
-                updatesState(found, t.now, t.zone, Locale.getDefault())
+        combine(container.library.newChapters, container.updater.lastUpdated, tick) {
+                found,
+                lastUpdated,
+                t ->
+                updatesState(found, lastUpdated, t.now, t.zone, Locale.getDefault())
             }
             .stateIn(viewModelScope, SharingStarted.Eagerly, UpdatesState.Loading)
 

@@ -205,9 +205,15 @@ class LibraryUpdateTest {
 
         app.tap("tab-updates")
         assertEquals(
-            listOf("updates-day-2026-01-01", "update-1:solo/3", "update-1:solo/2"),
+            listOf(
+                "updates-last-updated",
+                "updates-day-2026-01-01",
+                "update-1:solo/3",
+                "update-1:solo/2",
+            ),
             app.childTags("updates"),
         )
+        app.text("updates-last-updated", "Library last updated: Just now")
         app.node("update-1:solo/3").assertTextEquals("Solo Leveling", "Chapter 3")
         app.tap("update-1:solo/3")
         app.text("title-name", "Solo Leveling")
@@ -270,7 +276,12 @@ class LibraryUpdateTest {
         )
         app.tap("tab-updates")
         assertEquals(
-            listOf("updates-day-2026-01-01", "update-1:solo/3", "update-1:solo/2"),
+            listOf(
+                "updates-last-updated",
+                "updates-day-2026-01-01",
+                "update-1:solo/3",
+                "update-1:solo/2",
+            ),
             app.childTags("updates"),
         )
     }

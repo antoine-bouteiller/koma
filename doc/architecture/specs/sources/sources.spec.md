@@ -80,9 +80,11 @@ proves the match before binding it.
   follows the user's progress and scanlator filter. — demonstrated by `[VC-23]`
 - `[SO-17]` A library update notifies the titles it found no source for, and their Library covers
   show an error badge until a source binds them. — demonstrated by `[VC-24]`
-- `[SO-18]` A library update notifies the chapters it adds to a title's stored list, and the
-  Updates tab lists them by the day they were found. A title's first fetch adds none.
-  — demonstrated by `[VC-25]`, `[VC-26]`
+- ~~`[SO-18]` A library update notifies the chapters it adds to a title's stored list, and the
+  Updates tab lists them by the day they were found. A title's first fetch adds none.~~
+- `[SO-18.1]` A library update notifies the chapters it adds to a title's stored list, and the
+  Updates tab lists them by the day they were found, under how long ago the library's chapters last
+  updated. A title's first fetch adds none. — demonstrated by `[VC-25.1]`, `[VC-26]`
 - `[SO-19]` A part chapter, as 126.1, shows only while no later whole chapter is listed: then the
   title screen, the unread badge, the Updates tab and the notification leave it out.
   — demonstrated by `[VC-27]`
@@ -402,7 +404,7 @@ data class UpdateReport(val unmatched: List<String>, val found: List<FoundChapte
 
 class LibraryUpdater(
     store: Store, library: LibraryRepository, history: HistoryRepository,
-    media: MediaRepository, sources: SourceRepository,
+    media: MediaRepository, sources: SourceRepository, clock: Clock,
 ) {
     val syncing: StateFlow<Boolean>      // sync() runs
     val syncFailed: StateFlow<Boolean>   // the last sync() failed
@@ -496,7 +498,12 @@ selectable row per interval, tagged `auto-update-<interval name, lowercase>`. It
 "Restrictions" holds the switch rows `auto-update-wifi`, `auto-update-charging` and
 `auto-update-battery`, disabled while the interval is `Off`.
 
-### [CT-23] Updates tab
+### ~~[CT-23] Updates tab~~
+
+~~The Updates tab listed the found chapters without saying when the library's chapters last
+updated.~~
+
+### [CT-23.1] Updates tab
 
 Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/LibraryRepository.kt`,
 `app/src/main/kotlin/app/koma/updates/`
@@ -509,13 +516,24 @@ data class NewChapter(val media: Media, val url: String, val name: String, val f
 
 // LibraryRepository
 val newChapters: Flow<List<NewChapter>>
+
+// LibraryUpdater
+val lastUpdated: Flow<Instant?>  // null before the first chapter update ends
 ```
 
 `newChapters` reads the `chapter_update` rows whose chapter the stored list still holds, of the
 backend's library titles bound to that manga, without media the backend no longer answers nor the
 title's hidden scanlators, nor outdated part chapters (`[KD-36]`): newest found first, then by title, each title's in its source's order.
 
-Signed in, the Updates tab shows them under a header per day found (`formatDay`, which moves from
+`updateChapters()` stores when it went through every title as the `meta` row
+`chapters_updated_at` (epoch ms), unless a sign-out came first; `lastUpdated` reads it. Ending
+without a source, or at a sign-out, stores nothing, and a sign-out forgets it with the other `meta`
+rows.
+
+Signed in, the Updates tab's list first shows, once `lastUpdated` holds a time, "Library last
+updated: <`formatAgo`>" in `bodySmall`, tagged `updates-last-updated`. `formatAgo` in `app.koma.ui`
+says "Just now" under a minute, "N minutes ago" or "N hours ago" under a day, and else
+`formatRecentDay`. The list then shows the chapters under a header per day found (`formatDay`, which moves from
 `app.koma.history` to `app.koma.ui` as both features use it), each row the title's cover, its title
 and the chapter's name. The list is tagged `updates`, a header `updates-day-<yyyy-mm-dd>` and a row
 `update-<media id>:<chapter url>`. Tapping a row opens the title on the Updates tab's back stack.
@@ -564,15 +582,22 @@ Source tests stub each source's API with `FakeNetwork`, through the client sourc
   update reports `Pluto` and its cover shows the error badge; when a later pull's search answers
   `Pluto`, then the badge goes and the update reports no title. — demonstrates `[SO-17]`
 
-- `[VC-25]` Given the library of `[VC-21]`, when the library first opens, then the update reports
+- ~~`[VC-25]` Given the library of `[VC-21]`, when the library first opens, then the update reports
   no chapter; when a pull's list for the reading title adds Chapters 3 and 2, then it reports
   `Solo Leveling: Chapter 3, Chapter 2`, a second pull reports none, and the Updates tab lists both
   under one day, newest first, and tapping one opens Solo Leveling. When a pull on the title
   screen adds Chapter 2 instead, the Updates tab lists it and no update reports it.
-  — demonstrates `[SO-18]`
+  — demonstrates `[SO-18]`~~
+- `[VC-25.1]` Given the library of `[VC-21]`, when the library first opens, then the update reports
+  no chapter; when a pull's list for the reading title adds Chapters 3 and 2, then it reports
+  `Solo Leveling: Chapter 3, Chapter 2`, a second pull reports none, and the Updates tab shows
+  "Library last updated: Just now", then lists both under one day, newest first, and tapping one
+  opens Solo Leveling. When a pull on the title screen adds Chapter 2 instead, the Updates tab
+  lists it and no update reports it. `formatAgo` answers "Just now", "1 minute ago", "23 hours
+  ago", then "Yesterday" across a day's bounds. — demonstrates `[SO-18.1]`
 - `[VC-26]` Given the library of `[VC-21]` whose reading title's chapters are by Team Z, hidden on
   its title screen, when a pull adds a Team Z chapter, then the update reports none and the Updates
-  tab shows "No new chapters". — demonstrates `[SO-18]`
+  tab shows "No new chapters". — demonstrates `[SO-18.1]`
 - `[VC-27]` Given the library of `[VC-21]` whose reading title lists chapters 1.1 and 1, when the
   library opens, then its cover shows 2; when a pull lists 3, 2.5, 2, 1.1 and 1, then the cover
   shows 3, the update reports `Solo Leveling: Chapter 3, Chapter 2`, and the Updates tab lists

@@ -1,5 +1,6 @@
 package app.koma.ui
 
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -29,6 +30,20 @@ fun formatRecentDay(at: Instant, now: Instant, zone: ZoneId, locale: Locale): St
         1L -> "Yesterday"
         in 2L..7L -> "$days days ago"
         else -> DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(day)
+    }
+}
+
+/**
+ * How long before [now] [at] was: Just now under a minute, "N minutes ago" or "N hours ago" under a
+ * day, else its day as [formatRecentDay] says it.
+ */
+fun formatAgo(at: Instant, now: Instant, zone: ZoneId, locale: Locale): String {
+    val minutes = Duration.between(at, now).toMinutes()
+    return when {
+        minutes < 1 -> "Just now"
+        minutes < 60 -> if (minutes == 1L) "1 minute ago" else "$minutes minutes ago"
+        minutes < 24 * 60 -> (minutes / 60).let { if (it == 1L) "1 hour ago" else "$it hours ago" }
+        else -> formatRecentDay(at, now, zone, locale)
     }
 }
 

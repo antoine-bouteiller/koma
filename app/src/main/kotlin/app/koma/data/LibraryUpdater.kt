@@ -1,7 +1,10 @@
 package app.koma.data
 
+import java.time.Clock
+import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,6 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private val FOLLOWED = setOf(ListStatus.Reading, ListStatus.Rereading)
+private const val CHAPTERS_UPDATED = "chapters_updated_at"
 
 /** What a library update is doing. */
 sealed interface UpdateStep {
@@ -35,6 +39,7 @@ class LibraryUpdater(
     private val history: HistoryRepository,
     private val media: MediaRepository,
     private val sources: SourceRepository,
+    private val clock: Clock,
 ) {
     private val _syncing = MutableStateFlow(false)
     private val _syncFailed = MutableStateFlow(false)
@@ -44,6 +49,14 @@ class LibraryUpdater(
 
     /** Whether the last [sync] failed to sync the library. */
     val syncFailed: StateFlow<Boolean> = _syncFailed.asStateFlow()
+
+    /** When [updateChapters] last went through the library; null before the first time. */
+    val lastUpdated: Flow<Instant?> =
+        store.watch({ listOf(metaQueries.value(CHAPTERS_UPDATED)) }) {
+            metaQueries.value(CHAPTERS_UPDATED).executeAsOneOrNull()?.toLongOrNull()?.let {
+                Instant.ofEpochMilli(it)
+            }
+        }
 
     /** Syncs the library, and the newer reads beside it; answers whether the library synced. */
     suspend fun sync(): Boolean {
@@ -98,6 +111,7 @@ class LibraryUpdater(
                 throw e
             } catch (_: Exception) {}
         }
+        store.write(generation) { metaQueries.put(CHAPTERS_UPDATED, clock.millis().toString()) }
         return UpdateReport(unmatched, found)
     }
 

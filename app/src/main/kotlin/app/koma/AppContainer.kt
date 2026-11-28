@@ -102,7 +102,7 @@ class AppContainer(
     val account = AccountRepository(store, backend)
     val sources = SourceRepository(store, sources, clock)
     val reader = ReaderRepository(store, backend, media, clock, library, this.sources)
-    val updater = LibraryUpdater(store, library, history, media, this.sources)
+    val updater = LibraryUpdater(store, library, history, media, this.sources, clock)
     val theme = ThemePreferences(preferences)
     val autoUpdate = AutoUpdatePreferences(preferences, scheduleLibraryUpdate)
 

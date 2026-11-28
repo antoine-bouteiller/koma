@@ -2,6 +2,7 @@ package app.koma.updates
 
 import app.koma.data.MediaRef
 import app.koma.data.NewChapter
+import app.koma.ui.formatAgo
 import app.koma.ui.formatDay
 import java.time.Instant
 import java.time.ZoneId
@@ -28,12 +29,14 @@ sealed interface UpdatesState {
 
     data object Empty : UpdatesState
 
-    data class Rows(val items: List<UpdatesItem>) : UpdatesState
+    /** [lastUpdated] says how long ago the library's chapters were last updated, if ever. */
+    data class Rows(val lastUpdated: String?, val items: List<UpdatesItem>) : UpdatesState
 }
 
 /** Day headers, each followed by the chapters found that day, in [found]'s order. */
 fun updatesState(
     found: List<NewChapter>,
+    lastUpdated: Instant?,
     now: Instant,
     zone: ZoneId,
     locale: Locale,
@@ -59,5 +62,5 @@ fun updatesState(
                         )
                     }
             }
-    return UpdatesState.Rows(items)
+    return UpdatesState.Rows(lastUpdated?.let { formatAgo(it, now, zone, locale) }, items)
 }

@@ -89,6 +89,7 @@ private fun ChapterList(
         contentPadding = contentPadding,
         modifier = Modifier.fillMaxSize().testTag("updates"),
     ) {
+        rows.lastUpdated?.let { item(key = "last-updated") { LastUpdated(it) } }
         items(rows.items, key = { it.id }) { item ->
             when (item) {
                 is UpdatesItem.Day -> DayHeader(item, Modifier.animateItem())
@@ -96,6 +97,17 @@ private fun ChapterList(
             }
         }
     }
+}
+
+@Composable
+private fun LastUpdated(ago: String) {
+    Text(
+        "Library last updated: $ago",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier =
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("updates-last-updated"),
+    )
 }
 
 @Composable
