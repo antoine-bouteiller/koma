@@ -1,6 +1,6 @@
 ---
 title: Koma reader
-status: review
+status: implemented
 author: Antoine Bouteiller
 date: 2026-11-28
 module:
@@ -8,6 +8,9 @@ module:
   - app/src/main/kotlin/app/koma/title/
   - app/src/main/kotlin/app/koma/data/
   - app/src/main/sqldelight/
+  - app/src/main/kotlin/app/koma/AppContainer.kt
+  - app/src/main/kotlin/app/koma/KomaApplication.kt
+  - app/src/main/kotlin/app/koma/ui/KomaApp.kt
 related:
   - doc/architecture/specs/app.spec.md
   - doc/architecture/specs/backend/backend.spec.md
@@ -49,7 +52,7 @@ progress covers.
 
 - `[SO-4]` Finishing a chapter raises MangaBaka progress without user action, and a chapter list
   shows as read every chapter the progress covers, decimal chapters included. — demonstrated by
-  `[VC-4.1]`, `[VC-5]`, `[VC-31]`
+  `[VC-4.1.1]`, `[VC-5]`, `[VC-31]`
 - `[SO-7]` The reader opens a long-strip title as a vertical strip and any other title paged, in the
   direction the backend gives, else right to left for manga and left to right otherwise. The user
   can override the mode per title. — demonstrated by `[VC-11]`
@@ -62,7 +65,7 @@ progress covers.
 
 ### [CT-12] Backend members
 
-Kind: api · Anchor: null
+Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/Backend.kt`
 
 Added to `doc/architecture/specs/backend/backend.spec.md` `[CT-1.5]`:
 
@@ -84,11 +87,11 @@ kind default. `MangaBakaBackend` maps them, and completes
 | `entry` | `GET /v1/my/library/{id}`; a 404 is `null` |
 | `Media.longStrip` | In `details` only: the `tags` of `GET /v2/series/{id}?schema=full` hold tag id 93 (`Work Info > Page Layout > Longstrip`). `/v2/series/batch` carries no tags, so `media` keeps `false`. |
 | `MediaDetails.chapters` | `total_chapters` |
-| `readingDirection` | `GET /v1/series/{id}/collections`: the `reading` of the first collection whose `language.iso` equals the series' `original_language`, else of the first collection, else `null` |
+| `readingDirection` | `GET /v1/series/{id}/collections`: the `reading` of the first collection whose `language.iso` equals the series' `original_language`, else of the first collection, else `null`. Further pages are read until a match or the end. |
 
 ### [CT-14] Reader store
 
-Kind: schema · Anchor: null
+Kind: schema · Anchor: `app/src/main/sqldelight/app/koma/data/db/Reader.sq`
 
 ```sql
 create table progress_outbox (
@@ -110,11 +113,13 @@ The tables extend `doc/architecture/specs/app.spec.md` `[CT-4.5]` through the ne
 migration, and their queries live in `Reader.sq`. `mode` holds a `ReadingMode` name, and `source`
 is Mihon's `Source.id`. The store holds no read flags (`[KD-13]`). `reader_position.page` counts
 from 0. Showing a page writes it, and finishing the chapter deletes the row. `Store.clearUserData`
-clears `progress_outbox` and `reader_position`. `reading_mode` is kept across sign-outs, like
-`excluded_scanlator`. `progress_outbox` and `reading_mode` join the merged-series id rewrite in
-`doc/architecture/specs/app.spec.md`. The same migration invalidates every stored
-`media_details.details` but keeps its cover sample, so the next opening fetches details carrying
-`[CT-12]`'s `longStrip` and `chapters`.
+clears `progress_outbox` and `reader_position`. `AccountRepository.signIn` clears user data before
+starting authentication, so new credentials never receive the previous account's queue.
+`reading_mode` is kept across sign-outs, like `excluded_scanlator`. `progress_outbox` and
+`reading_mode` join the merged-series id rewrite in `doc/architecture/specs/app.spec.md`. Old
+cached directions are discarded rather than reused as survivor metadata. The same migration
+invalidates every stored `media_details.details` but keeps its cover sample. The next opening
+fetches details carrying `[CT-12]`'s `longStrip` and `chapters`.
 
 ### [CT-5.1] Read state
 
@@ -137,11 +142,12 @@ read before the backend has it.
 
 ### [CT-6.1] Progress push
 
-Kind: invariant · Anchor: null
+Kind: invariant · Anchor: `app/src/main/kotlin/app/koma/data/LibraryRepository.kt#flushProgress`
 
-A chapter is finished when its last page's image has been shown. Finishing chapter `c` with
-`n = chapterNumber(c.chapter_number)` and `n > effectiveProgress` raises the outbox row to `n`.
-Flushes never overlap. Flushing a row of progress `p`:
+A chapter is finished when its last page's image has loaded and is visible. In paged mode, the
+pager must settle on that page. Finishing chapter `c` with `n = chapterNumber(c.chapter_number)`
+and `n > effectiveProgress` raises the outbox row to `n`. Flushes never overlap. Flushing a row
+of progress `p`:
 
 1. Read `backend.entry(ref)`. If its progress is at least `p`, or its status is `Completed`,
    delete the row and stop.
@@ -156,7 +162,7 @@ Progress never decreases through the app. A failed flush keeps the row for the n
 
 ### [CT-9.2] Reading mode
 
-Kind: invariant · Anchor: null
+Kind: invariant · Anchor: `app/src/main/kotlin/app/koma/data/ReaderRepository.kt#mode`
 
 ```kotlin
 enum class ReadingMode { LongStrip, PagedLtr, PagedRtl }
@@ -189,9 +195,13 @@ Tests run on the JVM under Robolectric. They stub MangaBaka's API and Atsumaru's
 - ~~`[VC-4]` Given remote progress 4 and stubbed chapters 1, 2, 4, 4.5 and one without a number,
   when the chapter list opens, then 1, 2 and 4 show read, and 4.5 and the unnumbered one show
   unread.~~
-- `[VC-4.1]` Given remote progress 4, stubbed chapters 4.5 and 5, and the stub offline, when
+- ~~`[VC-4.1]` Given remote progress 4, stubbed chapters 4.5 and 5, and the stub offline, when
   chapter 4.5's last page is shown and the chapter list reopens, then 4.5 shows read and 5 shows
+  unread.~~
+- `[VC-4.1.1]` Given remote progress 4, stubbed chapters 4.5 and 4.6, and the stub offline, when
+  chapter 4.5's last page is shown and the chapter list reopens, then 4.5 shows read and 4.6 shows
   unread. — demonstrates `[SO-4]`
+  A listed chapter 5 would hide chapter 4.5 under the existing outdated-part filter.
 - `[VC-5]` Given remote progress 4 with state `plan_to_read`, when chapter 4.5's last page is shown,
   then the stub receives `PATCH /v1/my/library/{id}` with `progress_chapter: 4.5` and
   `state: "reading"`. Given no entry, it receives `POST` instead. When chapter 3 is finished
@@ -204,7 +214,8 @@ Tests run on the JVM under Robolectric. They stub MangaBaka's API and Atsumaru's
   no collection, C a manhwa whose only collection reads `rtl`, and D a manga with no collection,
   when each opens in the reader, then A is a long strip, B is paged left to right, and C and D are
   paged right to left. After the user switches B to long strip, B reopens as a long strip. When the
-  collections endpoint answers 500, C opens paged left to right. — demonstrates `[SO-7]`
+  collections endpoint answers 500 on C's first opening with no cached direction, C opens paged
+  left to right. — demonstrates `[SO-7]`
 - `[VC-29]` Given a chapter of three stubbed pages, when the user leaves it on its second page and
   reopens it, then it opens on its second page. After its last page has been shown, it reopens on
   its first page. — demonstrates `[SO-21]`
@@ -224,6 +235,6 @@ Tests run on the JVM under Robolectric. They stub MangaBaka's API and Atsumaru's
 - `[C-13]` MangaBaka's series collections are beta (`[KD-26]`). Their failure only loses the
   edition direction in `[CT-9.2]`.
 - `[C-16]` `ChapterRowTest` already proves `[CT-5.1]`'s exact comparison and unnumbered chapters.
-  `[VC-4.1]` adds only the queued write.
+  `[VC-4.1.1]` adds only the queued write.
 - `[C-17]` `GET /v1/my/library/{id}` needs a session, so its reply shape and its 404 for a missing
   entry are unverified.

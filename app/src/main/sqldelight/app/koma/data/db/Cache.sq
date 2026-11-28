@@ -1,0 +1,8 @@
+-- Public data, kept across sign-outs: answers kept to open offline, such as a media's reading direction.
+CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, json TEXT NOT NULL, fetched_at INTEGER NOT NULL);
+
+one:
+SELECT json, fetched_at FROM cache WHERE key = ?;
+
+put:
+INSERT OR REPLACE INTO cache (key, json, fetched_at) VALUES (?, ?, ?);

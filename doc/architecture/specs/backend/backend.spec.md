@@ -34,8 +34,8 @@ and the reading history are the backend's. v1's backend is MangaBaka. Everything
 | --- | --- |
 | `doc/architecture/specs/backend/mangabaka.spec.md` | `app/src/main/kotlin/app/koma/data/mangabaka/` |
 
-`doc/architecture/specs/discover.spec.md` `[CT-11]` and `doc/architecture/specs/reader.spec.md`
-`[CT-12]` add the members their features call. Each moves into `[CT-1.5]` when its feature ships.
+`doc/architecture/specs/discover.spec.md` `[CT-11]` adds members when Discover ships.
+The reader's members are part of `[CT-1.5]`.
 
 ## Outcome
 
@@ -54,6 +54,7 @@ package app.koma.data
 enum class BackendId { MangaBaka }
 data class MediaRef(val backend: BackendId, val id: String)
 enum class Kind { Manga, Manhwa, Manhua, Oel, Novel, Other }
+enum class ReadingDirection { Ltr, Rtl }
 enum class ListStatus { Reading, Planning, Considering, Completed, Paused, Dropped, Rereading }
 enum class Publication { Releasing, Completed, Hiatus, Cancelled, Upcoming, Unknown }
 
@@ -108,6 +109,7 @@ interface Backend {
     suspend fun signOut()
     suspend fun userName(): String                                 // empty when the account has none
     suspend fun changes(cursor: String?): CursorPage<ListChange>
+    suspend fun entry(ref: MediaRef): ListEntry?                    // null when the library lacks it
     suspend fun addEntry(ref: MediaRef, status: ListStatus, progress: Double? = null, score: Double? = null)
     suspend fun updateEntry(
         ref: MediaRef,
@@ -118,6 +120,7 @@ interface Backend {
     suspend fun readEvents(cursor: String?, since: Long?, limit: Int): CursorPage<ReadEvent>
     suspend fun media(refs: List<MediaRef>): List<Media>
     suspend fun details(ref: MediaRef): MediaDetails
+    suspend fun readingDirection(ref: MediaRef): ReadingDirection? = null
 }
 ```
 

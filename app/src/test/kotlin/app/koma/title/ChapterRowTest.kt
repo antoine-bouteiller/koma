@@ -1,8 +1,27 @@
 package app.koma.title
 
+import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import app.koma.data.Backend
+import app.koma.data.KomaDatabase
+import app.koma.data.ListEntry
+import app.koma.data.ListStatus
+import app.koma.data.MediaRef
+import app.koma.source.CatalogSource
+import app.koma.testing.AppHarness
+import app.koma.testing.FakeBackend
+import app.koma.testing.TestSource
 import eu.kanade.tachiyomi.source.model.SChapter
+import java.io.IOException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 
 class ChapterRowTest {
     private fun bound(vararg numbers: Float) =
@@ -61,5 +80,74 @@ class ChapterRowTest {
     @Test
     fun `read state leaves other chapter states alone`() {
         assertEquals(Chapters.Loading, readChapters(Chapters.Loading, 3.0))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+class TitleProgressTest {
+    @get:Rule val app = AppHarness()
+
+    @Test
+    fun `title read state uses queued progress but status and rating use the actual entry`() {
+        val fake = FakeBackend()
+        val planned = fake.add("planned", "Planned")
+        val absent = fake.add("absent", "Absent")
+        fake.file(planned, ListStatus.Planning, score = 3.5, progress = 4.0)
+        app.backend =
+            object : Backend by fake {
+                override suspend fun entry(ref: MediaRef): ListEntry? = throw IOException("Offline")
+            }
+        app.sources = { listOf(CatalogSource(TestSource())) }
+        val driver =
+            AndroidSqliteDriver(
+                KomaDatabase.Schema,
+                RuntimeEnvironment.getApplication(),
+                app.database.absolutePath,
+            )
+        val db = KomaDatabase(driver)
+        for (ref in listOf(planned, absent)) {
+            db.bindingQueries.put("MangaBaka", ref.id, 77, ref.id, ref.id)
+            db.chapterQueries.list(77, ref.id)
+            listOf(4.6, 4.5, -1.0).forEachIndexed { index, number ->
+                db.chapterQueries.put(
+                    77,
+                    ref.id,
+                    index.toLong(),
+                    "$number",
+                    "Chapter",
+                    null,
+                    number,
+                    0,
+                )
+            }
+        }
+        driver.close()
+        app.launch()
+        for (ref in listOf(planned, absent)) {
+            lateinit var model: TitleViewModel
+            lateinit var watching: Job
+            app.compose.runOnIdle {
+                model = TitleViewModel(app.container, ref)
+                watching = MainScope().launch { model.state.collect {} }
+            }
+            app.awaitIdle()
+            app.compose.runOnIdle {
+                MainScope().launch { app.container.library.queueProgress(ref, 4.5, 0) }
+            }
+            app.awaitIdle()
+            val state = model.state.value
+            assertEquals(
+                mapOf("4.6" to false, "4.5" to true, "-1.0" to false),
+                (state.chapters as Chapters.Bound).chapters.associate { it.key to it.read },
+            )
+            if (ref == planned) {
+                assertEquals(ListStatus.Planning, state.status?.status)
+                assertEquals(3.5, state.rating?.score)
+            } else {
+                assertNull(state.status)
+                assertNull(state.rating)
+            }
+            app.compose.runOnIdle { watching.cancel() }
+        }
     }
 }

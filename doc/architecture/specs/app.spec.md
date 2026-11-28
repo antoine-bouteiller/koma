@@ -1,5 +1,6 @@
 ---
 title: Koma
+kind: umbrella
 status: amended
 author: Antoine Bouteiller
 date: 2026-11-28
@@ -72,7 +73,7 @@ MangaBaka without a manual step. Koma is a personal Android app in Kotlin and Je
 | ~~`[KD-31]` Library refresh~~ | ~~The library syncs, then updates its titles' chapters (`doc/architecture/specs/sources/sources.spec.md` `[CT-22]`), when the user pulls the Library down, when it first shows after a sign-in in this process, and while it was never synced. A launch over a synced library sends no request for it.~~ | ~~Mihon's model: a launch costs no request, and the user decides when the library and its chapters refresh. The first update after a sign-in fetches every title's chapters once.~~ |
 | `[KD-41]` Library shelves | Three shelves, in order: Reading holds `Reading` and `Rereading`, Later holds `Planning` and `Paused`, and Archived holds `Completed` and `Dropped`. `Considering` shows on none. | Reading shows only the titles being read, whose chapters a library update refetches (`doc/architecture/specs/sources/sources.spec.md` `[KD-32]`). Titles the user means to start or resume wait apart from those finished or abandoned. |
 | `[KD-31.1]` Library refresh | The library starts the background library update (`doc/architecture/specs/sources/sources.spec.md` `[CT-22.2]`), which syncs the library and then updates its chapters, when the user pulls the Library down, when it first shows after a sign-in in this process, and while it was never synced. The Library shows its refresh indicator only during the sync, and a notification shows each step's progress from the start. A launch over a synced library sends no request for it. | Mihon's model: a launch costs no request, the user decides when the library and its chapters refresh, and a long chapter update neither holds the screen nor stops when the app leaves the foreground. The first update after a sign-in fetches every title's chapters once. |
-| `[KD-21]` Repositories | `MediaRepository`, `LibraryRepository`, `HistoryRepository` and `AccountRepository` in `app.koma.data`, one instance each, built by `AppContainer` (`[CT-10.5]`). Library and history sync run inside them. | Android's data-layer guidance: one repository per kind of data, over the network and the database. Any screen reuses the same data. |
+| `[KD-21]` Repositories | `MediaRepository`, `LibraryRepository`, `HistoryRepository`, `AccountRepository` and `ReaderRepository` in `app.koma.data`, one instance each, built by `AppContainer` (`[CT-10.5]`). Library and history sync run inside them. | Android's data-layer guidance: one repository per kind of data, over the network and the database. Any screen reuses the same data. |
 | `[KD-22]` Backend name in copy | UI strings that name the backend read `Backend.name`. | Replacing the backend touches no screen. |
 | `[KD-23]` Rating | The title screen's status button splits once the library holds the title: its trailing half shows the user's rating and opens a gauge from 0 to 5 in half points. 0 clears the rating. | MangaBaka rates out of 100 and stores 0 as none. Half points keep a drag along the gauge's arc precise. |
 | `[KD-24]` Navigation | Navigation 3. Each tab keeps its own back stack of `@Serializable` routes, restored after process death. Another tab's stack shows over the Library's, so back from its root opens the Library, and back from the Library's root leaves the app. Each screen draws its own floating header. | Popped screens drop their ViewModels and saved state, and predictive back works at any depth. A shared header would need its own copy of `NavDisplay`'s transition. |
@@ -226,7 +227,8 @@ functions. A sync or write started before a sign-out drops what it fetched (`Sto
 writes the store. When that call fails, it syncs the library, so a retry picks the member that
 matches the backend. `setScore` calls `updateEntry(ref, score = score)` on media the library
 holds, then writes the store, and syncs the same way when that call fails. `signOut` clears user
-data before ending the session. `loadUserName` asks once per session and drops a reply for a
+data before ending the session. `signIn` clears user data before a new session can become visible.
+`loadUserName` asks once per session and drops a reply for a
 session that has ended. Koma calls it at launch, so a session MangaBaka no longer accepts ends
 before a screen syncs; an offline launch keeps it.
 

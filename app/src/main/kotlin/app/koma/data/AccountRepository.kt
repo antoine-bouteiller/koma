@@ -23,14 +23,17 @@ class AccountRepository(private val store: Store, private val backend: Backend) 
     /** Null until loaded; empty when the account has none. */
     val userName: StateFlow<String?> = name.asStateFlow()
 
-    suspend fun signIn(): SignInResult =
-        backend.signIn().also {
+    suspend fun signIn(): SignInResult {
+        // The backend can expose new credentials before signIn returns.
+        store.clearUserData()
+        return backend.signIn().also {
             if (it.ok) {
                 signIns++
                 session++
                 name.value = null
             }
         }
+    }
 
     /** Forgets the person's library and history, then ends the session. */
     suspend fun signOut() {

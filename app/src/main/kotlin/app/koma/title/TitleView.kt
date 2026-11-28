@@ -96,12 +96,17 @@ import kotlinx.coroutines.launch
 /** A series of the library: its cover and facts, its library status, summary and tags. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun TitleView(container: AppContainer, ref: MediaRef, contentPadding: PaddingValues) {
+fun TitleView(
+    container: AppContainer,
+    ref: MediaRef,
+    contentPadding: PaddingValues,
+    onRead: (String) -> Unit,
+) {
     val model = viewModel(key = "title-${ref.backend}-${ref.id}") { TitleViewModel(container, ref) }
     val state by model.state.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().testTag("title")) {
         ScreenColors(seededColors(state.seed), waiting = { TitleLoading(contentPadding) }) {
-            if (state.ready) TitleContent(container, model, state, contentPadding)
+            if (state.ready) TitleContent(container, model, state, contentPadding, onRead)
             else TitleLoading(contentPadding)
         }
     }
@@ -114,6 +119,7 @@ private fun TitleContent(
     model: TitleViewModel,
     state: TitleState,
     contentPadding: PaddingValues,
+    onRead: (String) -> Unit,
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
     var rating by rememberSaveable { mutableStateOf(false) }
@@ -186,7 +192,7 @@ private fun TitleContent(
                     if (about.tags.isNotEmpty()) section(key = "tags") { Tags(about.tags) }
                 }
             }
-            state.chapters?.let { chapters(it, model) }
+            state.chapters?.let { chapters(it, model, onRead) }
         }
     }
     if (picking) {

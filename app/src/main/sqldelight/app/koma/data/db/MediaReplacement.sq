@@ -42,3 +42,18 @@ UPDATE OR IGNORE excluded_scanlator SET media_id = :survivor WHERE backend = :ba
 
 deleteExcluded:
 DELETE FROM excluded_scanlator WHERE backend = ? AND media_id = ?;
+
+replaceOutbox:
+UPDATE OR IGNORE progress_outbox SET media_id = :survivor WHERE backend = :backend AND media_id = :old;
+
+deleteOutbox:
+DELETE FROM progress_outbox WHERE backend = ? AND media_id = ?;
+
+replaceMode:
+UPDATE OR IGNORE reading_mode SET media_id = :survivor WHERE backend = :backend AND media_id = :old;
+
+deleteMode:
+DELETE FROM reading_mode WHERE backend = ? AND media_id = ?;
+
+deleteCache:
+DELETE FROM cache WHERE key = ?;

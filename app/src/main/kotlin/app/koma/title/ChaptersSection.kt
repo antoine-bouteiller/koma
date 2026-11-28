@@ -34,7 +34,7 @@ import app.koma.ui.TitleFont
 
 /** The title's chapters, from its bound source, or the source manga it could be bound to. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-fun LazyListScope.chapters(chapters: Chapters, model: TitleViewModel) {
+fun LazyListScope.chapters(chapters: Chapters, model: TitleViewModel, onRead: (String) -> Unit) {
     section(key = "chapters-header") { ChaptersHeader(chapters, model) }
     when (chapters) {
         Chapters.Loading ->
@@ -98,7 +98,8 @@ fun LazyListScope.chapters(chapters: Chapters, model: TitleViewModel) {
                     chapter.name,
                     listOfNotNull(chapter.date, chapter.scanlator?.ifEmpty { null })
                         .joinToString(" • "),
-                    Modifier.testTag("chapter-${chapter.key}"),
+                    Modifier.clickable(role = Role.Button) { onRead(chapter.key) }
+                        .testTag("chapter-${chapter.key}"),
                     read = chapter.read,
                 )
             }

@@ -37,6 +37,41 @@ class MergedSeriesTest {
     private val old = MediaRef(BackendId.MangaBaka, "245")
     private val survivor = MediaRef(BackendId.MangaBaka, "234")
 
+    @Test
+    fun `merged titles discard the duplicate's direction and read the survivor's collections`() =
+        runTest {
+            val fake = FakeBackend()
+            val old = fake.add("old", "Duplicate")
+            val survivor = fake.add("new", "Survivor")
+            val reads = mutableListOf<MediaRef>()
+            val backend =
+                object : Backend by fake {
+                    override suspend fun readingDirection(ref: MediaRef): ReadingDirection? {
+                        reads += ref
+                        return if (ref == survivor) ReadingDirection.Rtl else null
+                    }
+                }
+            val store = memoryStore()
+            val clock = Clock.systemUTC()
+            val media = MediaRepository(store, backend)
+            val library = LibraryRepository(store, backend, media, clock)
+            val reader =
+                ReaderRepository(
+                    store,
+                    backend,
+                    media,
+                    clock,
+                    library,
+                    SourceRepository(store, emptyList(), clock),
+                )
+            assertEquals(ReadingMode.PagedLtr, reader.mode(old))
+
+            store.write { replaceMedia(old, survivor) }
+
+            assertEquals(ReadingMode.PagedRtl, reader.mode(old))
+            assertEquals(listOf(old, survivor), reads)
+        }
+
     private fun backend(network: FakeNetwork) =
         MangaBakaBackend(
             httpClient().newBuilder().addInterceptor(network).build(),
@@ -263,7 +298,13 @@ class MergedSeriesTest {
                     bindingQueries.put("MangaBaka", old.id, 1, "/old", "Old binding")
                     bindingQueries.unmatch("MangaBaka", old.id)
                     excludedScanlatorQueries.hide("MangaBaka", old.id, "Old group")
+                    readerQueries.putOutbox("MangaBaka", old.id, 12.5, 100)
+                    readerQueries.putMode("MangaBaka", old.id, "LongStrip")
+                    cacheQueries.put(directionKey(old), "\"Rtl\"", 100)
                     if (conflict) {
+                        readerQueries.putOutbox("MangaBaka", survivor.id, 7.5, 50)
+                        readerQueries.putMode("MangaBaka", survivor.id, "PagedLtr")
+                        cacheQueries.put(directionKey(survivor), "null", 50)
                         bindingQueries.put(
                             "MangaBaka",
                             survivor.id,
@@ -329,6 +370,24 @@ class MergedSeriesTest {
                             .excluded("MangaBaka", survivor.id)
                             .executeAsList()
                             .toSet(),
+                    )
+                }
+                store.read {
+                    assertNull(readerQueries.outbox("MangaBaka", old.id).executeAsOneOrNull())
+                    assertEquals(
+                        if (conflict) 7.5 else 12.5,
+                        readerQueries.outbox("MangaBaka", survivor.id).executeAsOne(),
+                        0.0,
+                    )
+                    assertNull(readerQueries.mode("MangaBaka", old.id).executeAsOneOrNull())
+                    assertEquals(
+                        if (conflict) "PagedLtr" else "LongStrip",
+                        readerQueries.mode("MangaBaka", survivor.id).executeAsOne(),
+                    )
+                    assertNull(cacheQueries.one(directionKey(old)).executeAsOneOrNull())
+                    assertEquals(
+                        if (conflict) "null" else null,
+                        cacheQueries.one(directionKey(survivor)).executeAsOneOrNull()?.json,
                     )
                 }
                 assertEquals("after", store.meta("library_cursor"))

@@ -1,0 +1,681 @@
+package app.koma.reader
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import app.koma.data.BackendId
+import app.koma.data.ListStatus
+import app.koma.data.MediaRef
+import app.koma.source.sources
+import app.koma.testing.AppHarness
+import app.koma.testing.BATCH
+import app.koma.testing.CHANGES
+import app.koma.testing.COLLECTIONS
+import app.koma.testing.FakeBackend
+import app.koma.testing.LIBRARY
+import app.koma.testing.SERIES
+import app.koma.testing.batch
+import app.koma.testing.changes
+import app.koma.testing.collection
+import app.koma.testing.collections
+import app.koma.testing.delete
+import app.koma.testing.fullSeries
+import app.koma.testing.series
+import app.koma.testing.tag
+import app.koma.testing.upsert
+import coil3.asImage
+import coil3.decode.DataSource
+import coil3.request.ErrorResult
+import coil3.request.SuccessResult
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+private const val SEARCH = "https://atsu.moe/collections/manga/documents/search"
+private const val SOURCE_CHAPTERS = "https://atsu.moe/api/manga/allChapters?mangaId=m"
+private const val SOURCE_PAGES = "https://atsu.moe/api/read/chapter?mangaId=m&chapterId="
+private const val IMAGE = "https://cdn.atsu.moe/static/pages/"
+
+@RunWith(RobolectricTestRunner::class)
+class ReaderTest {
+    @get:Rule val app = AppHarness()
+    private val ref = MediaRef(BackendId.MangaBaka, "1")
+
+    private fun fixture(
+        vararg chapters: Pair<String, Float>,
+        progress: Double = 10.0,
+        state: String = "reading",
+        kind: String = "manhwa",
+        strip: Boolean = false,
+        direction: String? = null,
+    ) {
+        app.signedIn()
+        app.sources = ::sources
+        app.network.answer(
+            CHANGES,
+            200,
+            changes("cursor", false, upsert(1, state, progress = progress)),
+        )
+        app.network.answer(BATCH, 200, batch(series(1, "Title", type = kind)))
+        app.network.answer(
+            "$SERIES/1?schema=full",
+            200,
+            fullSeries(
+                    1,
+                    "Title",
+                    tags = if (strip) arrayOf(tag("Longstrip", "1", id = 93)) else emptyArray(),
+                )
+                .replace("\"type\":\"manhwa\"", "\"type\":\"$kind\""),
+        )
+        app.network.answer(
+            "$COLLECTIONS/1/collections",
+            200,
+            if (direction == null) collections() else collections(collection("ja", direction)),
+        )
+        app.network.answer(
+            SEARCH,
+            200,
+            """{"page":1,"found":1,"request_params":{"per_page":40},"hits":[{"document":{"id":"m","title":"Title","posterMedium":"/static/posters/m.avif"}}]}""",
+        )
+        app.network.answer(
+            "https://atsu.moe/api/manga/page?id=m",
+            200,
+            """{"mangaPage":{"id":"m","title":"Title","poster":{"largeImage":"posters/m.avif"},"authors":[],"genres":[],"tags":[],"otherNames":[],"scanlators":[],"mangaBakaId":"1"}}""",
+        )
+        app.network.answer(
+            SOURCE_CHAPTERS,
+            200,
+            """{"chapters":[${chapters.joinToString(",") { (url, number) -> """{"id":"$url","number":$number,"title":"Chapter $number","createdAt":0}""" }}]}""",
+        )
+        remote(state, progress)
+        app.image = { request ->
+            val bitmap =
+                Bitmap.createBitmap(8, 12, Bitmap.Config.ARGB_8888).apply {
+                    eraseColor(0xffeeeeee.toInt())
+                }
+            SuccessResult(bitmap.asImage(), request, DataSource.MEMORY_CACHE)
+        }
+    }
+
+    private fun remote(state: String, progress: Double, missing: Boolean = false) {
+        app.network.whileInFlight = { request ->
+            if (request.url == "$LIBRARY/1") {
+                app.network.answer(
+                    request.url,
+                    if (request.method == "GET" && missing) 404 else 200,
+                    """{"status":200,"data":{"id":1,"series_id":1,"user_id":"u","state":"$state","progress_chapter":$progress,"rating":null,"updated_at":"2026-01-01T00:00:00Z"}}""",
+                )
+            }
+        }
+    }
+
+    private fun pages(chapter: String, count: Int) {
+        app.network.answer(
+            "$SOURCE_PAGES$chapter",
+            200,
+            """{"readChapter":{"pages":[${(1..count).joinToString(",") { """{"image":"pages/$chapter-$it.png"}""" }}]}}""",
+        )
+    }
+
+    private fun open(chapter: String, shelf: String? = null) {
+        app.launch()
+        shelf?.let { app.tap("shelf-$it") }
+        app.tap("manga-1")
+        enter(chapter)
+    }
+
+    private fun enter(chapter: String) {
+        app.node("title-content").performScrollToNode(hasTestTag("chapter-m/$chapter"))
+        app.tap("chapter-m/$chapter")
+    }
+
+    private fun next() {
+        app.node("reader-pages").performTouchInput { swipeLeft() }
+        app.awaitIdle()
+    }
+
+    private fun previous() {
+        app.node("reader-pages").performTouchInput { swipeRight() }
+        app.awaitIdle()
+    }
+
+    private fun current(page: Int, count: Int) =
+        app.node("reader").assert(hasStateDescription("Page $page of $count"))
+
+    private fun writes() =
+        app.network.requests.filter {
+            it.url == "$LIBRARY/1" && it.method in listOf("POST", "PATCH")
+        }
+
+    private fun choose(mode: String) {
+        app.node("reader-pages").performTouchInput { click(center) }
+        app.has("reader-controls")
+        app.tap("reader-mode-menu")
+        app.tap("reader-mode-$mode")
+    }
+
+    @Test
+    fun `leaving cancels an unfinished prefetched image without queuing progress`() {
+        fixture("c45" to 4.5f, progress = 4.0)
+        pages("c45", 3)
+        val success = app.image
+        val pending = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var cancelled = false
+        app.image = { request ->
+            if (request.data.toString() == "${IMAGE}c45-3.png") {
+                try {
+                    pending.await()
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    cancelled = true
+                    throw error
+                }
+            }
+            success(request)
+        }
+        open("c45")
+        next()
+        assertTrue(app.images.contains("${IMAGE}c45-3.png"))
+        app.back()
+        assertTrue(cancelled)
+        assertTrue(writes().isEmpty())
+        app.reload()
+        assertTrue(writes().isEmpty())
+    }
+
+    @Test
+    fun `a strip treats repeated image URLs as distinct pages`() {
+        fixture("c1" to 1f, strip = true)
+        app.network.answer(
+            "${SOURCE_PAGES}c1",
+            200,
+            """{"readChapter":{"pages":[{"image":"pages/shared.png"},{"image":"pages/shared.png"}]}}""",
+        )
+        open("c1")
+        current(1, 2)
+        app.node("reader-pages").performScrollToIndex(2)
+        app.awaitIdle()
+        current(2, 2)
+        app.node("reader-image-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an empty chapter shows no pages and cannot finish`() {
+        fixture("c1" to 1f, progress = 0.0)
+        pages("c1", 0)
+        open("c1")
+        current(0, 0)
+        app.compose.onNodeWithText("No pages.").assertIsDisplayed()
+        assertTrue(writes().isEmpty())
+        assertTrue(app.images.none { it.startsWith(IMAGE) })
+    }
+
+    @Test
+    fun `a stored position beyond the refreshed list is clamped to its final page`() {
+        fixture("c1" to 1f)
+        pages("c1", 3)
+        app.launch()
+        app.work {
+            app.container.reader.savePosition(
+                app.container.reader.begin(ref),
+                2327480808438768017L,
+                "m/c1",
+                99,
+            )
+        }
+        app.tap("manga-1")
+        enter("c1")
+        current(3, 3)
+    }
+
+    @Test
+    fun `the strip crosses chapters in both directions using first and last pages`() {
+        fixture("c2" to 2f, "c1" to 1f, strip = true)
+        pages("c1", 2)
+        pages("c2", 2)
+        open("c1")
+        app.node("reader-pages").performScrollToIndex(3)
+        app.awaitIdle()
+        current(1, 2)
+        assertTrue(app.images.contains("${IMAGE}c2-1.png"))
+        app.node("reader-pages").performScrollToIndex(0)
+        app.awaitIdle()
+        current(2, 2)
+        assertTrue(app.images.contains("${IMAGE}c1-2.png"))
+    }
+
+    @Test
+    fun `a small reverse strip scroll does not cross to the previous chapter`() {
+        fixture("c2" to 2f, "c1" to 1f, strip = true)
+        pages("c1", 2)
+        pages("c2", 2)
+        open("c2")
+        app.node("reader-pages").performTouchInput {
+            down(center)
+            moveTo(center.copy(y = center.y + height * 0.2f), delayMillis = 200)
+        }
+        app.awaitIdle()
+        app.node("reader-pages").performTouchInput {
+            advanceEventTime(250)
+            up()
+        }
+        app.awaitIdle()
+        assertTrue(app.network.requested("${SOURCE_PAGES}c1").isEmpty())
+    }
+
+    @Test
+    fun `right to left crossings follow the same shown chapter order`() {
+        fixture("c2" to 2f, "c1" to 1f, direction = "rtl")
+        pages("c1", 2)
+        pages("c2", 2)
+        open("c1")
+        previous()
+        previous()
+        current(1, 2)
+        assertTrue(app.images.contains("${IMAGE}c2-1.png"))
+        next()
+        current(2, 2)
+        assertTrue(app.images.contains("${IMAGE}c1-2.png"))
+    }
+
+    @Test
+    fun `the middle tap toggles chapter controls and direction changes keep the current page`() {
+        fixture("c1" to 1f)
+        pages("c1", 3)
+        open("c1")
+        next()
+        choose("PagedRtl")
+        current(2, 3)
+        app.node("reader-controls").assert(hasAnyDescendant(hasText("Chapter 1.0")))
+        app.tap("reader-mode-menu")
+        app.tap("reader-mode-PagedLtr")
+        current(2, 3)
+        app.node("reader-pages").performTouchInput { click(center) }
+        app.missing("reader-controls")
+        app.has("tab-library")
+    }
+
+    @Test
+    fun `a pending finish does not block navigation or lose its queue when popped`() {
+        fixture("c2" to 2f, "c1" to 1f, progress = 0.0)
+        pages("c1", 2)
+        pages("c2", 3)
+        val fake = FakeBackend()
+        val title = fake.add("1", "Title")
+        fake.file(title, ListStatus.Reading, progress = 0.0)
+        app.backend = fake
+        val held = fake.hold("entry")
+        open("c1")
+        next()
+        assertEquals(1.0, app.work { app.container.library.effectiveProgress(ref).first() }, 0.0)
+        next()
+        current(1, 3)
+        app.back()
+        app.has("title")
+        enter("c1")
+        current(1, 2)
+        app.compose.runOnIdle { held.complete(Unit) }
+        app.awaitIdle()
+        assertEquals(1.0, app.work { fake.entry(title)!!.progress }!!, 0.0)
+        assertEquals(
+            0,
+            app.work {
+                app.container.reader.position(
+                    app.container.reader.begin(ref),
+                    2327480808438768017L,
+                    "m/c1",
+                )
+            },
+        )
+    }
+
+    @Test
+    fun `a finish pending during sign out cannot write for the new session`() {
+        fixture("c1" to 1f, progress = 0.0)
+        pages("c1", 2)
+        val fake = FakeBackend()
+        val title = fake.add("1", "Title")
+        fake.file(title, ListStatus.Reading, progress = 0.0)
+        app.backend = fake
+        val held = fake.hold("entry")
+        open("c1")
+        next()
+        assertEquals(1.0, app.work { app.container.library.effectiveProgress(ref).first() }, 0.0)
+        app.tap("tab-settings")
+        app.tap("settings-account")
+        app.tap("sign-out")
+        app.tap("account-sign-in")
+        app.tap("tab-library")
+        app.has("manga-1")
+        app.work {
+            app.container.reader.savePosition(
+                app.container.reader.begin(ref),
+                2327480808438768017L,
+                "m/c1",
+                0,
+            )
+        }
+        app.compose.runOnIdle { held.complete(Unit) }
+        app.awaitIdle()
+        assertTrue(fake.calls.none { it.startsWith("updateEntry") || it.startsWith("addEntry") })
+        assertEquals(0.0, app.work { app.container.library.effectiveProgress(ref).first() }, 0.0)
+        assertEquals(
+            0,
+            app.work {
+                app.container.reader.position(
+                    app.container.reader.begin(ref),
+                    2327480808438768017L,
+                    "m/c1",
+                )
+            },
+        )
+    }
+
+    @Test
+    fun `offline finishing marks only the covered decimal and flushes on next launch`() {
+        fixture("c46" to 4.6f, "c45" to 4.5f, progress = 4.0, state = "plan_to_read")
+        pages("c45", 2)
+        open("c45", "later")
+        app.network.whileInFlight = {}
+        app.network.fail("$LIBRARY/1")
+        next()
+        assertTrue(writes().isEmpty())
+        app.back()
+        app.node("title-content").performScrollToNode(hasTestTag("chapter-m/c45"))
+        app.node("chapter-m/c45").assert(hasStateDescription("Read"))
+        app.node("chapter-m/c46")
+            .assert(
+                SemanticsMatcher.keyNotDefined(
+                    androidx.compose.ui.semantics.SemanticsProperties.StateDescription
+                )
+            )
+        remote("plan_to_read", 4.0)
+        app.reload()
+        val write = writes().single()
+        assertEquals("PATCH", write.method)
+        assertTrue(write.body.contains("\"progress_chapter\":4.5"))
+        assertTrue(write.body.contains("\"state\":\"reading\""))
+    }
+
+    @Test
+    fun `finishing adds a reading entry when the library lacks the title`() {
+        fixture("c45" to 4.5f, progress = 4.0)
+        pages("c45", 2)
+        app.launch()
+        app.tap("manga-1")
+        app.network.answer(CHANGES, 200, changes("removed", false, delete(1)))
+        app.work { app.container.library.sync() }
+        remote("plan_to_read", 0.0, missing = true)
+        enter("c45")
+        next()
+        val write = writes().single()
+        assertEquals("POST", write.method)
+        assertTrue(write.body.contains("\"progress_chapter\":4.5"))
+        assertTrue(write.body.contains("\"state\":\"reading\""))
+    }
+
+    @Test
+    fun `finishing an older chapter does not lower progress or queue a later write`() {
+        fixture("c3" to 3f, progress = 4.0, state = "plan_to_read")
+        pages("c3", 2)
+        open("c3", "later")
+        next()
+        assertTrue(writes().isEmpty())
+        app.reload()
+        current(1, 2)
+        assertTrue(writes().isEmpty())
+    }
+
+    @Test
+    fun `remote completion prevents a progress write now and on next launch`() {
+        fixture("c4" to 4f, progress = 3.0, state = "completed")
+        pages("c4", 2)
+        open("c4", "archived")
+        next()
+        assertTrue(writes().isEmpty())
+        assertTrue(app.network.requests.any { it.method == "GET" && it.url == "$LIBRARY/1" })
+        app.reload()
+        current(1, 2)
+        assertTrue(writes().isEmpty())
+    }
+
+    @Test
+    fun `signing out drops an offline reader write before another sign in`() {
+        fixture("c45" to 4.5f, progress = 4.0)
+        pages("c45", 2)
+        app.stubAuthServer()
+        open("c45")
+        app.network.whileInFlight = {}
+        app.network.fail("$LIBRARY/1")
+        next()
+        assertTrue(writes().isEmpty())
+        assertEquals(4.5, app.work { app.container.library.effectiveProgress(ref).first() }, 0.0)
+        app.tap("tab-settings")
+        app.tap("settings-account")
+        app.tap("sign-out")
+        remote("reading", 4.0)
+        app.tap("account-sign-in")
+        app.browser.authorize()
+        app.awaitIdle()
+        app.tap("tab-library")
+        app.has("manga-1")
+        app.missing("reader")
+        assertTrue(writes().isEmpty())
+        app.reload()
+        assertTrue(writes().isEmpty())
+    }
+
+    @Test
+    fun `a failed final image cannot finish until its explicit retry succeeds`() {
+        fixture("c45" to 4.5f, progress = 4.0)
+        pages("c45", 2)
+        val success = app.image
+        app.image = { request ->
+            if (request.data.toString() == "${IMAGE}c45-2.png")
+                ErrorResult(null, request, java.io.IOException("Image failed."))
+            else success(request)
+        }
+        open("c45")
+        next()
+        current(2, 2)
+        assertTrue(writes().isEmpty())
+        app.node("reader-image-retry-1").assertIsDisplayed()
+        val attempts = app.images.count { it == "${IMAGE}c45-2.png" }
+        app.image = success
+        app.tap("reader-image-retry-1")
+        assertEquals(attempts + 1, app.images.count { it == "${IMAGE}c45-2.png" })
+        assertEquals("PATCH", writes().single().method)
+        app.back()
+        enter("c45")
+        current(1, 2)
+    }
+
+    @Test
+    fun `a failed chapter page list can be retried after the source recovers`() {
+        fixture("c1" to 1f)
+        app.network.answer("${SOURCE_PAGES}c1", 500, "{}")
+        open("c1")
+        app.has("reader-retry")
+        assertTrue(app.images.none { it.startsWith(IMAGE) })
+        pages("c1", 3)
+        app.tap("reader-retry")
+        current(1, 3)
+        assertTrue(app.images.contains("${IMAGE}c1-1.png"))
+        assertEquals(2, app.network.requested("${SOURCE_PAGES}c1").size)
+    }
+
+    @Test
+    fun `a raw longstrip tag opens the vertical reader`() {
+        fixture("c1" to 1f, strip = true)
+        pages("c1", 3)
+        open("c1")
+        app.has("reader-strip")
+    }
+
+    @Test
+    fun `a manhwa default can be overridden per title without losing the page`() {
+        fixture("c1" to 1f)
+        pages("c1", 3)
+        open("c1")
+        app.has("reader-ltr")
+        next()
+        choose("LongStrip")
+        app.has("reader-strip")
+        current(2, 3)
+        app.back()
+        enter("c1")
+        app.has("reader-strip")
+        app.reload()
+        app.has("reader-strip")
+    }
+
+    @Test
+    fun `a manhwa collection opens right to left and advances leftward`() {
+        fixture("c1" to 1f, direction = "rtl")
+        pages("c1", 3)
+        open("c1")
+        app.has("reader-rtl")
+        previous()
+        current(2, 3)
+    }
+
+    @Test
+    fun `a manga without a collection opens right to left`() {
+        fixture("c1" to 1f, kind = "manga")
+        pages("c1", 3)
+        open("c1")
+        app.has("reader-rtl")
+    }
+
+    @Test
+    fun `a cold failed collection read keeps the manhwa kind default`() {
+        fixture("c1" to 1f, direction = "rtl")
+        app.network.answer("$COLLECTIONS/1/collections", 500, "{}")
+        pages("c1", 3)
+        open("c1")
+        app.has("reader-ltr")
+        assertEquals(1, app.network.requested("$COLLECTIONS/1/collections").size)
+    }
+
+    @Test
+    fun `paging crosses the shown chapter order first forward and last backward`() {
+        fixture("c2" to 2f, "c1" to 1f)
+        pages("c1", 2)
+        pages("c2", 2)
+        app.launch()
+        app.work {
+            val session = app.container.reader.begin(ref)
+            app.container.reader.savePosition(session, 2327480808438768017L, "m/c2", 1)
+        }
+        app.tap("manga-1")
+        enter("c1")
+        next()
+        next()
+        current(1, 2)
+        assertTrue(app.images.contains("${IMAGE}c2-1.png"))
+        app.reload()
+        current(1, 2)
+        assertTrue(app.network.requested("${SOURCE_PAGES}c2").size >= 2)
+        previous()
+        current(2, 2)
+        assertTrue(app.images.contains("${IMAGE}c1-2.png"))
+        next()
+        next()
+        next()
+        app.has("reader-end")
+        app.back()
+        app.has("title")
+    }
+
+    @Test
+    fun `only a visible successful final image finishes and a reread starts over`() {
+        fixture("c45" to 4.5f, progress = 4.0, state = "plan_to_read")
+        pages("c45", 3)
+        open("c45", "later")
+        assertTrue(writes().isEmpty())
+        next()
+        assertTrue(app.images.contains("${IMAGE}c45-3.png"))
+        assertTrue(writes().isEmpty())
+        next()
+        current(3, 3)
+        val write = writes().single()
+        assertEquals("PATCH", write.method)
+        assertTrue(write.body.contains("\"progress_chapter\":4.5"))
+        assertTrue(write.body.contains("\"state\":\"reading\""))
+        app.back()
+        enter("c45")
+        current(1, 3)
+    }
+
+    @Test
+    fun `an abandoned drag toward the final page does not finish the chapter`() {
+        fixture("c45" to 4.5f, progress = 4.0)
+        pages("c45", 2)
+        open("c45")
+        assertTrue(app.images.contains("${IMAGE}c45-2.png"))
+        app.node("reader-pages").performTouchInput {
+            down(center)
+            moveTo(center.copy(x = center.x - width * 0.2f), delayMillis = 200)
+        }
+        app.awaitIdle()
+        app.node("reader-pages").performTouchInput {
+            advanceEventTime(250)
+            up()
+        }
+        app.awaitIdle()
+        current(1, 2)
+        assertTrue(writes().isEmpty())
+        next()
+        assertEquals("PATCH", writes().single().method)
+    }
+
+    @Test
+    fun `an unfinished chapter resumes on the page last visible`() {
+        fixture("c1" to 1f)
+        pages("c1", 3)
+        open("c1")
+        next()
+        current(2, 3)
+        app.back()
+        enter("c1")
+        current(2, 3)
+        app.reload()
+        current(2, 3)
+    }
+
+    @Test
+    fun `the reader visits all three Atsumaru page images`() {
+        fixture("c1" to 1f)
+        pages("c1", 3)
+        open("c1")
+        app.has("reader")
+        current(1, 3)
+        app.node("reader-image-0").assertIsDisplayed()
+        next()
+        current(2, 3)
+        app.node("reader-image-1").assertIsDisplayed()
+        next()
+        current(3, 3)
+        app.node("reader-image-2").assertIsDisplayed()
+        assertTrue(
+            app.images.containsAll(
+                listOf("${IMAGE}c1-1.png", "${IMAGE}c1-2.png", "${IMAGE}c1-3.png")
+            )
+        )
+    }
+}

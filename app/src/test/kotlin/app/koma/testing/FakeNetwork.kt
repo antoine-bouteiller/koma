@@ -36,7 +36,11 @@ class FakeNetwork : Interceptor, TestRule {
                 ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
     }
 
-    private class Stub(val status: Int, val body: String?)
+    private class Stub(
+        val status: Int,
+        val body: ByteArray?,
+        val contentType: String = "application/json",
+    )
 
     private val stubs = mutableMapOf<String, Stub>()
     private val inFlight = AtomicInteger()
@@ -58,7 +62,11 @@ class FakeNetwork : Interceptor, TestRule {
         }
 
     fun answer(url: String, status: Int, json: String) {
-        synchronized(stubs) { stubs[url] = Stub(status, json) }
+        answer(url, status, json.toByteArray(), "application/json")
+    }
+
+    fun answer(url: String, status: Int, body: ByteArray, contentType: String) {
+        synchronized(stubs) { stubs[url] = Stub(status, body.copyOf(), contentType) }
     }
 
     /** Requests under [url] throw an IOException. */
@@ -96,7 +104,7 @@ class FakeNetwork : Interceptor, TestRule {
                 .protocol(Protocol.HTTP_1_1)
                 .code(stub.status)
                 .message("")
-                .body(json.toResponseBody("application/json".toMediaType()))
+                .body(json.toResponseBody(stub.contentType.toMediaType()))
                 .build()
         } finally {
             inFlight.decrementAndGet()

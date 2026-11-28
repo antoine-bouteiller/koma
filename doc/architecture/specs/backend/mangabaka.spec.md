@@ -52,12 +52,15 @@ Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/mangabaka/MangaBakaBacke
 | `Media.score` | `rating` (0–100) divided by 20, rounded to one decimal |
 | `ListEntry.score` | The entry's `rating`, scaled as `Media.score` |
 | `Media.adult` | `content_rating` of `erotica` or `pornographic` |
-| `Media.longStrip`, `MediaDetails.chapters` | Not mapped: `false` and `null` |
+| `Media.longStrip` | In `details` only, raw tag id 93; `media` keeps `false` because the batch reply carries no tags |
+| `MediaDetails.chapters` | `total_chapters` |
 | `MediaDetails.tags` | Genres (`is_genre`) and tags weighted `core`; the others are dropped |
 | `Tag.rank` | `weight`: `core` 100, `defining` 75, `recurrent` 50, `incidental` 25, `unweighted` null |
 | `media` | `GET /v2/series/batch`, 50 ids per call, unauthenticated |
 | `details` | `GET /v2/series/{id}?schema=full`, unauthenticated |
 | `changes` | `GET /v2/my/library/changes?limit=1000`; a 400 to a request with a cursor throws `ExpiredCursorException`. Lists and unknown item kinds are skipped. |
+| `entry` | `GET /v1/my/library/{id}`; a 404 is `null` |
+| `readingDirection` | `GET /v1/series/{id}/collections`; the first collection whose `language.iso` matches the series' `original_language`, else the first collection, else `null`. Further pages are read until a match or the end. |
 | `addEntry`, `updateEntry` | `POST` and `PATCH /v1/my/library/{id}`, sending `state`, `progress_chapter` and `rating`, the score times 20 rounded to an integer; MangaBaka stores a `rating` of 0 as none |
 | `readEvents` | `GET /v2/my/library/events?event_type=progress_update`; undated events are dropped |
 | `userName` | `GET /v1/my/profile`: `preferred_username`, else `nickname`, else empty |

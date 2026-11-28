@@ -19,6 +19,11 @@ enum class Kind {
     Other,
 }
 
+enum class ReadingDirection {
+    Ltr,
+    Rtl,
+}
+
 enum class ListStatus {
     Reading,
     Planning,
@@ -132,6 +137,9 @@ interface Backend {
      */
     suspend fun changes(cursor: String?): CursorPage<ListChange>
 
+    /** Null when the library does not hold [ref]. */
+    suspend fun entry(ref: MediaRef): ListEntry?
+
     /** Throws when the library already holds [ref]. */
     suspend fun addEntry(
         ref: MediaRef,
@@ -164,4 +172,7 @@ interface Backend {
     suspend fun replacements(refs: List<MediaRef>): Map<MediaRef, MediaRef>
 
     suspend fun details(ref: MediaRef): MediaDetails
+
+    /** Null when the backend does not know. */
+    suspend fun readingDirection(ref: MediaRef): ReadingDirection? = null
 }

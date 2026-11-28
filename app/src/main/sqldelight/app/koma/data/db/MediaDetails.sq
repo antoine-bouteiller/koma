@@ -4,8 +4,13 @@ CREATE TABLE IF NOT EXISTS media_details (backend TEXT NOT NULL, id TEXT NOT NUL
 one:
 SELECT details FROM media_details WHERE backend = ? AND id = ?;
 
+-- Android 8–10 ship SQLite without ON CONFLICT DO UPDATE.
 upsert:
-INSERT OR REPLACE INTO media_details (backend, id, details) VALUES (?, ?, ?);
+INSERT OR REPLACE INTO media_details (backend, id, details, color_cover, color_seed) VALUES (
+  :backend, :id, :details,
+  (SELECT color_cover FROM media_details WHERE backend = :backend AND id = :id),
+  (SELECT color_seed FROM media_details WHERE backend = :backend AND id = :id)
+);
 
 colors:
 SELECT color_cover, color_seed FROM media_details WHERE backend = ? AND id = ?;

@@ -9,6 +9,8 @@ import app.koma.auth.KeystoreSecretStore
 import app.koma.data.KomaDatabase
 import app.koma.data.httpClient
 import app.koma.data.mangabaka.MangaBakaBackend
+import app.koma.reader.SourcePageFetcher
+import app.koma.reader.SourcePageKeyer
 import app.koma.source.sources
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -28,7 +30,11 @@ class KomaApplication : Application() {
             images =
                 ImageLoader.Builder(this)
                     .serviceLoaderEnabled(false)
-                    .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
+                    .components {
+                        add(SourcePageKeyer())
+                        add(SourcePageFetcher.Factory())
+                        add(OkHttpNetworkFetcherFactory(callFactory = { http }))
+                    }
                     .build(),
             driver = AndroidSqliteDriver(KomaDatabase.Schema, this, "koma.db"),
             backend = MangaBakaBackend(http, KeystoreSecretStore(this), browser, clock),

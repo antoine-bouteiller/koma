@@ -92,6 +92,7 @@ class LibraryRepository(
     private val clock: Clock,
 ) {
     private val syncing = Mutex()
+    private val flushingProgress = Mutex()
     private val name = backend.id.name
 
     val library: Flow<Library> =
@@ -126,7 +127,12 @@ class LibraryRepository(
             chapterQueries
                 .shownInLibrary(name)
                 .executeAsList()
-                .filterNot { isChapterRead(chapterNumber(it.number.toFloat()), it.progress) }
+                .filterNot {
+                    isChapterRead(
+                        chapterNumber(it.number.toFloat()),
+                        maxOf(it.progress ?: 0.0, it.queued_progress ?: 0.0),
+                    )
+                }
                 .groupingBy { MediaRef(backend.id, it.media_id) }
                 .eachCount()
         }
@@ -180,6 +186,136 @@ class LibraryRepository(
             val status = ListStatus.entries.find { it.name == row.status } ?: return@watch null
             ListEntry(target, status, row.progress, row.score, row.updated_at)
         }
+
+    fun effectiveProgress(ref: MediaRef): Flow<Double> =
+        store.watch({
+            listOf(
+                libraryEntryQueries.entry(ref.backend.name, ref.id),
+                readerQueries.outbox(ref.backend.name, ref.id),
+                mediaReplacementQueries.survivor(ref.backend.name, ref.id),
+            )
+        }) {
+            val target = canonical(ref)
+            maxOf(
+                libraryEntryQueries
+                    .entry(target.backend.name, target.id)
+                    .executeAsOneOrNull()
+                    ?.progress ?: 0.0,
+                readerQueries.outbox(target.backend.name, target.id).executeAsOneOrNull() ?: 0.0,
+            )
+        }
+
+    suspend fun queueProgress(ref: MediaRef, progress: Double, generation: Int) {
+        var queued = false
+        store.write(generation) {
+            if (!backend.sessions.value.signedIn) return@write
+            val target = canonical(ref)
+            val stored =
+                libraryEntryQueries.entry(target.backend.name, target.id).executeAsOneOrNull()
+            val pending = readerQueries.outbox(target.backend.name, target.id).executeAsOneOrNull()
+            if (!(progress > maxOf(stored?.progress ?: 0.0, pending ?: 0.0))) return@write
+            readerQueries.putOutbox(target.backend.name, target.id, progress, clock.millis())
+            queued = true
+        }
+        if (queued && progressSession(generation)) flushProgress()
+    }
+
+    suspend fun flushProgress() {
+        val generation = store.generation
+        flushingProgress.withLock { flushProgress(generation) }
+    }
+
+    private suspend fun flushProgress(generation: Int) {
+        if (!progressSession(generation)) return
+        val rows = store.read { readerQueries.queued(name).executeAsList() }
+        for (row in rows) {
+            val ref = MediaRef(backend.id, row.media_id)
+            val progress = row.progress
+            try {
+                if (!progressSession(generation)) return
+                if (!store.read { hasQueuedProgress(ref, progress) }) continue
+                val beforeLookup = store.read { storedStatus(ref) }
+                val remote = backend.entry(ref)
+                if (!progressSession(generation)) return
+                if (!store.read { hasQueuedProgress(ref, progress) }) continue
+                if (
+                    remote?.status == ListStatus.Completed || (remote?.progress ?: 0.0) >= progress
+                ) {
+                    store.write(generation) {
+                        if (progressSession(generation) && hasQueuedProgress(ref, progress)) {
+                            readerQueries.deleteOutbox(name, ref.id, progress)
+                        }
+                    }
+                    continue
+                }
+                var status =
+                    if (remote?.status == ListStatus.Rereading) ListStatus.Rereading
+                    else ListStatus.Reading
+                val total = media.loadDetails(ref).chapters
+                if (!progressSession(generation)) return
+                if (!store.read { hasQueuedProgress(ref, progress) }) continue
+                if (status == ListStatus.Reading && total != null && progress >= total)
+                    status = ListStatus.Completed
+                media.cache(listOf(ref))
+                if (!progressSession(generation)) return
+                if (!store.read { hasQueuedProgress(ref, progress) }) continue
+                val covered = store.read {
+                    val current = libraryEntryQueries.entry(name, ref.id).executeAsOneOrNull()
+                    (current?.status == ListStatus.Completed.name &&
+                        beforeLookup != ListStatus.Completed) ||
+                        (current?.progress ?: 0.0) >= progress
+                }
+                if (covered) {
+                    store.write(generation) {
+                        if (progressSession(generation) && hasQueuedProgress(ref, progress)) {
+                            readerQueries.deleteOutbox(name, ref.id, progress)
+                        }
+                    }
+                    continue
+                }
+                if (remote == null) backend.addEntry(ref, status, progress = progress)
+                else backend.updateEntry(ref, status, progress = progress)
+                if (!progressSession(generation)) return
+                store.write(generation) {
+                    if (!progressSession(generation) || !hasQueuedProgress(ref, progress))
+                        return@write
+                    val current = libraryEntryQueries.entry(name, ref.id).executeAsOneOrNull()
+                    if (current == null) {
+                        libraryEntryQueries.upsert(
+                            name,
+                            ref.id,
+                            status.name,
+                            progress,
+                            remote?.score,
+                            clock.millis(),
+                        )
+                    } else {
+                        libraryEntryQueries.setProgress(
+                            status =
+                                if (
+                                    current.status == ListStatus.Completed.name &&
+                                        beforeLookup != ListStatus.Completed
+                                )
+                                    current.status
+                                else status.name,
+                            progress = progress,
+                            updated_at = clock.millis(),
+                            backend = name,
+                            media_id = ref.id,
+                        )
+                    }
+                    readerQueries.deleteOutbox(name, ref.id, progress)
+                }
+            } catch (_: IOException) {}
+        }
+    }
+
+    private fun progressSession(generation: Int): Boolean =
+        generation == store.generation && backend.sessions.value.signedIn
+
+    private fun KomaDatabase.hasQueuedProgress(ref: MediaRef, progress: Double): Boolean =
+        canonical(ref) == ref &&
+            (readerQueries.outbox(ref.backend.name, ref.id).executeAsOneOrNull() ?: 0.0) >= progress
 
     /** Brings the stored library up to date: a full read the first time, then only what changed. */
     suspend fun sync() {

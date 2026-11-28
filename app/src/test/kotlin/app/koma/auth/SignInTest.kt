@@ -111,7 +111,7 @@ class SignInTest {
         app.stubAuthServer()
         app.network.answer(EVENTS, 200, events(50, "end", false))
         app.network.answer(
-            "$CHANGES?limit=1000&cursor=c1",
+            CHANGES,
             200,
             changes("c2", false, upsert(7, "reading", "2026-01-02T00:00:00Z")),
         )
@@ -122,6 +122,7 @@ class SignInTest {
         app.awaitIdle()
         app.tap("tab-library")
         app.text("manga-7", "Pluto")
+        app.missing("manga-1")
     }
 
     @Test

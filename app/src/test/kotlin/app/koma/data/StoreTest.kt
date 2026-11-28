@@ -1,11 +1,13 @@
 package app.koma.data
 
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import app.koma.testing.FakeBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -40,6 +42,27 @@ class StoreTest {
         assertFalse(store.write(before) { metaQueries.put("library_cursor", "c2") })
         assertNull(store.meta("library_cursor"))
     }
+
+    @Test
+    fun `clearing user data drops queued progress and positions but keeps modes and the cache`() =
+        runTest {
+            store.write {
+                readerQueries.putOutbox("MangaBaka", "1", 4.5, 9)
+                readerQueries.putPosition(7, "/c1", 2)
+                readerQueries.putMode("MangaBaka", "1", "LongStrip")
+                cacheQueries.put("k", "null", 9)
+            }
+            store.clearUserData()
+            store.read {
+                assertNull(readerQueries.outbox("MangaBaka", "1").executeAsOneOrNull())
+                assertNull(readerQueries.position(7, "/c1").executeAsOneOrNull())
+                assertEquals(
+                    "LongStrip",
+                    readerQueries.mode("MangaBaka", "1").executeAsOneOrNull(),
+                )
+                assertEquals("null", cacheQueries.one("k").executeAsOneOrNull()?.json)
+            }
+        }
 
     @Test
     fun `migrating to version 3 rescales stored scores out of five to one decimal`() {
@@ -113,6 +136,64 @@ class StoreTest {
             listOf(entry.status, entry.progress, entry.score, entry.updated_at),
         )
         assertEquals("before", db.metaQueries.value("library_cursor").executeAsOne())
+    }
+
+    @Test
+    fun `the reader migration keeps the library and cover samples, empties stored details and adds its tables`() {
+        val driver = twelve()
+        KomaDatabase.Schema.migrate(driver, 12, 13)
+
+        val db = KomaDatabase(driver)
+        assertEquals("Berserk", db.mediaQueries.one("MangaBaka", "1").executeAsOne().title)
+        assertEquals(12.0, db.libraryEntryQueries.entry("MangaBaka", "1").executeAsOne().progress)
+        assertEquals("before", db.metaQueries.value("library_cursor").executeAsOne())
+        assertEquals("", db.mediaDetailsQueries.one("MangaBaka", "1").executeAsOne())
+        val colors = db.mediaDetailsQueries.colors("MangaBaka", "1").executeAsOne()
+        assertEquals("cover.png" to 0xFF123456L, colors.color_cover to colors.color_seed)
+        db.readerQueries.putOutbox("MangaBaka", "1", 4.0, 9)
+        db.readerQueries.putOutbox("MangaBaka", "1", 4.5, 10)
+        assertEquals(4.5, db.readerQueries.outbox("MangaBaka", "1").executeAsOne(), 0.0)
+        db.readerQueries.putPosition(7, "/c1", 0)
+        db.readerQueries.putPosition(7, "/c1", 2)
+        assertEquals(2L, db.readerQueries.position(7, "/c1").executeAsOne())
+        db.readerQueries.putMode("MangaBaka", "1", "LongStrip")
+        db.readerQueries.putMode("MangaBaka", "1", "PagedRtl")
+        assertEquals("PagedRtl", db.readerQueries.mode("MangaBaka", "1").executeAsOne())
+        db.cacheQueries.put("k", "null", 9)
+        db.cacheQueries.put("k", "\"Rtl\"", 10)
+        assertEquals("\"Rtl\"", db.cacheQueries.one("k").executeAsOne().json)
+    }
+
+    @Test
+    fun `details fetched again after the reader migration keep their cover sample`() = runTest {
+        val backend = FakeBackend()
+        val ref = backend.add("1", "Berserk")
+        val driver = twelve(json.encodeToString(backend.details(ref)))
+        backend.calls.clear()
+        KomaDatabase.Schema.migrate(driver, 12, 13)
+        val media = MediaRepository(Store(KomaDatabase(driver), Dispatchers.Unconfined), backend)
+
+        assertEquals("Berserk", media.loadDetails(ref).media.title)
+
+        assertEquals(listOf("details(1)"), backend.calls)
+        assertEquals(CoverColors("cover.png", 0xFF123456.toInt()), media.coverColors(ref))
+    }
+
+    /** The database as version 12 left it, holding a title whose [details] are stored. */
+    private fun twelve(details: String = "{}"): AndroidSqliteDriver {
+        val driver =
+            AndroidSqliteDriver(KomaDatabase.Schema, RuntimeEnvironment.getApplication(), null)
+        listOf("progress_outbox", "reader_position", "reading_mode", "cache").forEach {
+            driver.execute(null, "DROP TABLE IF EXISTS $it", 0)
+        }
+        listOf(
+                "INSERT INTO media VALUES ('MangaBaka', '1', 'Berserk', 'cover.png', 'Manga', 4.0, 0, 0)",
+                "INSERT INTO library_entry VALUES ('MangaBaka', '1', 'Reading', 12, 99, 4.5)",
+                "INSERT INTO media_details VALUES ('MangaBaka', '1', '${details.replace("'", "''")}', 'cover.png', 4279383126)",
+                "INSERT INTO meta VALUES ('library_cursor', 'before')",
+            )
+            .forEach { driver.execute(null, it, 0) }
+        return driver
     }
 
     @Test

@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -43,6 +44,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -63,6 +66,7 @@ import app.koma.auth.SignInPrompt
 import app.koma.data.MediaRef
 import app.koma.history.HistoryView
 import app.koma.library.LibraryView
+import app.koma.reader.ReaderView
 import app.koma.settings.Account
 import app.koma.settings.SettingsPage
 import app.koma.settings.SettingsView
@@ -74,6 +78,7 @@ import app.koma.update.UpdatePill
 import app.koma.update.UpdateViewModel
 import app.koma.updates.UpdatesView
 import java.util.UUID
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 enum class Tab(
@@ -143,6 +148,9 @@ internal sealed interface Route : NavKey {
      * would revive the closing screen instead of opening a new one.
      */
     @Serializable data class Title(val ref: MediaRef, val visit: String) : Route
+
+    @Serializable
+    data class Reader(val ref: MediaRef, val chapterUrl: String, val visit: String) : Route
 }
 
 // A title's own screen names it, under the header.
@@ -150,7 +158,8 @@ private fun Route.title(backend: String): String =
     when (this) {
         is Route.Root -> tab.title
         is Route.Page -> page.title(backend)
-        is Route.Title -> ""
+        is Route.Title,
+        is Route.Reader -> ""
     }
 
 private val Route.tag: String
@@ -159,6 +168,7 @@ private val Route.tag: String
             is Route.Root -> tab.route
             is Route.Page -> page.route
             is Route.Title -> "series"
+            is Route.Reader -> "reader"
         }
 
 /** The tab whose back stack holds an entry. */
@@ -201,6 +211,12 @@ fun KomaApp(container: AppContainer) {
     val signIn by sessionModel.signInView.collectAsStateWithLifecycle()
     val userName by sessionModel.userName.collectAsStateWithLifecycle()
     val theme by container.theme.settings.collectAsStateWithLifecycle()
+    val progressScope = rememberCoroutineScope()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        progressScope.launch(container.work) {
+            if (container.account.sessions.value.signedIn) container.library.flushProgress()
+        }
+    }
     var tab by rememberSaveable { mutableStateOf(Tab.Library) }
     val stacks = Tab.entries.associateWith { rememberNavBackStack(Route.Root(it)) }
     LaunchedEffect(session.signedIn) {
@@ -244,7 +260,25 @@ fun KomaApp(container: AppContainer) {
                     actions = { UpdatePill(updateModel) },
                 ) {
                     when {
-                        route is Route.Title -> TitleView(container, route.ref, contentPadding)
+                        route is Route.Title ->
+                            TitleView(container, route.ref, contentPadding) {
+                                stack += Route.Reader(route.ref, it, UUID.randomUUID().toString())
+                            }
+                        route is Route.Reader ->
+                            ReaderView(
+                                container,
+                                route.ref,
+                                route.chapterUrl,
+                                route.visit,
+                                contentPadding,
+                            ) { chapter ->
+                                val current = stack.lastOrNull() as? Route.Reader
+                                if (
+                                    current?.visit == route.visit && current.chapterUrl != chapter
+                                ) {
+                                    stack[stack.lastIndex] = current.copy(chapterUrl = chapter)
+                                }
+                            }
                         route is Route.Page || root == Tab.Settings ->
                             SettingsView(
                                 container = container,
@@ -313,8 +347,18 @@ fun KomaApp(container: AppContainer) {
         val entries =
             Tab.entries.associateWith { owner ->
                 rememberDecoratedNavEntries(stacks.getValue(owner), decorators) { key ->
-                    NavEntry(key, metadata = metadata { put(TabKey, owner) }) {
-                        screen(owner, it as Route)
+                    if (key is Route.Reader) {
+                        NavEntry(
+                            key,
+                            contentKey = "reader-${key.visit}",
+                            metadata = metadata { put(TabKey, owner) },
+                        ) {
+                            screen(owner, it as Route)
+                        }
+                    } else {
+                        NavEntry(key, metadata = metadata { put(TabKey, owner) }) {
+                            screen(owner, it as Route)
+                        }
                     }
                 }
             }

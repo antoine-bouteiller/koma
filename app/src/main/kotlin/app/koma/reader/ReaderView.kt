@@ -1,0 +1,293 @@
+package app.koma.reader
+
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.koma.AppContainer
+import app.koma.data.MediaRef
+import app.koma.data.ReaderPage
+import app.koma.data.ReadingMode
+import app.koma.ui.PillButton
+import app.koma.ui.TrackHeaderBackdrop
+import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+
+@Composable
+fun ReaderView(
+    container: AppContainer,
+    ref: MediaRef,
+    chapterUrl: String,
+    visit: String,
+    contentPadding: PaddingValues,
+    onChapter: (String) -> Unit,
+) {
+    val model = viewModel(key = "reader-$visit") { ReaderViewModel(container, ref, chapterUrl) }
+    val state by model.state.collectAsStateWithLifecycle()
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    var controls by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    LaunchedEffect(state.url) { onChapter(state.url) }
+    Box(
+        Modifier.fillMaxSize()
+            .padding(contentPadding)
+            .testTag("reader")
+            .pointerInput(Unit) {
+                detectTapGestures { point ->
+                    if (point.x in size.width / 3f..size.width * 2f / 3f) controls = !controls
+                }
+            }
+            .semantics {
+                stateDescription =
+                    "Page ${if (state.pages.isEmpty()) 0 else state.page + 1} of ${state.pages.size}"
+            }
+    ) {
+        when {
+            state.loading -> Text("Loading…")
+            state.failed ->
+                Column {
+                    Text("Pages did not load.")
+                    PillButton("Retry", model::load, modifier = Modifier.testTag("reader-retry"))
+                }
+            state.pages.isEmpty() -> Text("No pages.")
+            else ->
+                key(state.chapter, state.mode) {
+                    if (state.mode == ReadingMode.LongStrip) {
+                        val list =
+                            rememberLazyListState(initialFirstVisibleItemIndex = state.page + 1)
+                        TrackHeaderBackdrop(list)
+                        LaunchedEffect(list) {
+                            snapshotFlow {
+                                    list.firstVisibleItemIndex.takeUnless {
+                                        it == 0 && list.canScrollBackward
+                                    }
+                                }
+                                .collect { index ->
+                                    when (index) {
+                                        null -> Unit
+                                        0 -> if (!model.cross(false)) list.scrollToItem(1)
+                                        state.pages.size + 1 -> model.cross(true)
+                                        else -> model.visible(index - 1)
+                                    }
+                                }
+                        }
+                        Box(Modifier.fillMaxSize().testTag("reader-strip")) {
+                            LazyColumn(
+                                state = list,
+                                modifier = Modifier.fillMaxSize().testTag("reader-pages"),
+                            ) {
+                                item { Box(Modifier.fillParentMaxHeight()) }
+                                items(state.pages.size, key = { state.pages[it].index }) { index ->
+                                    PageImage(
+                                        container,
+                                        state.pages[index],
+                                        lifecycle.isAtLeast(Lifecycle.State.RESUMED),
+                                        strip = true,
+                                    ) {
+                                        model.shown(checkNotNull(state.chapter), index)
+                                    }
+                                }
+                                item {
+                                    Box(Modifier.fillParentMaxHeight()) {
+                                        Text("No chapter follows.", Modifier.testTag("reader-end"))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        val pager =
+                            rememberPagerState(initialPage = state.page + 1) {
+                                state.pages.size + 2
+                            }
+                        LaunchedEffect(pager) {
+                            snapshotFlow { pager.settledPage }
+                                .collect { selected ->
+                                    when (selected) {
+                                        0 -> if (!model.cross(false)) pager.scrollToPage(1)
+                                        state.pages.size + 1 -> model.cross(true)
+                                        else -> model.visible(selected - 1)
+                                    }
+                                }
+                        }
+                        Box(
+                            Modifier.fillMaxSize()
+                                .testTag(
+                                    if (state.mode == ReadingMode.PagedRtl) "reader-rtl"
+                                    else "reader-ltr"
+                                )
+                        ) {
+                            HorizontalPager(
+                                state = pager,
+                                beyondViewportPageCount = 1,
+                                reverseLayout = state.mode == ReadingMode.PagedRtl,
+                                modifier = Modifier.fillMaxSize().testTag("reader-pages"),
+                            ) { index ->
+                                when (index) {
+                                    0 -> Box(Modifier.fillMaxSize())
+                                    state.pages.size + 1 ->
+                                        Text("No chapter follows.", Modifier.testTag("reader-end"))
+                                    else ->
+                                        PageImage(
+                                            container,
+                                            state.pages[index - 1],
+                                            pager.settledPage == index &&
+                                                lifecycle.isAtLeast(Lifecycle.State.RESUMED),
+                                        ) {
+                                            model.shown(checkNotNull(state.chapter), index - 1)
+                                        }
+                                }
+                            }
+                        }
+                    }
+                }
+        }
+        if (controls && state.chapter != null) {
+            Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth().testTag("reader-controls")) {
+                Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(checkNotNull(state.chapter).chapter.name, Modifier.weight(1f))
+                    Box {
+                        PillButton(
+                            "Reading mode",
+                            { menu = true },
+                            modifier = Modifier.testTag("reader-mode-menu"),
+                        )
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            ReadingMode.entries.forEach { mode ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            when (mode) {
+                                                ReadingMode.LongStrip -> "Long strip"
+                                                ReadingMode.PagedLtr -> "Left to right"
+                                                ReadingMode.PagedRtl -> "Right to left"
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        menu = false
+                                        model.choose(mode)
+                                    },
+                                    modifier =
+                                        Modifier.testTag("reader-mode-$mode").semantics {
+                                            selected = state.mode == mode
+                                        },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageImage(
+    container: AppContainer,
+    page: ReaderPage,
+    active: Boolean,
+    strip: Boolean = false,
+    onShown: () -> Unit,
+) {
+    var ratio by remember(page) { mutableStateOf(1f) }
+    var success by remember(page) { mutableStateOf(false) }
+    var failed by remember(page) { mutableStateOf(false) }
+    var attempt by remember(page) { mutableIntStateOf(0) }
+    var visible by remember(page) { mutableStateOf(false) }
+    LaunchedEffect(success, visible, active) { if (success && visible && active) onShown() }
+    Box(
+        (if (strip) Modifier.fillMaxWidth().aspectRatio(ratio) else Modifier.fillMaxSize())
+            .testTag("reader-image-${page.index}")
+            .onGloballyPositioned {
+                val bounds = it.boundsInWindow()
+                visible = bounds.width > 0 && bounds.height > 0
+            }
+    ) {
+        key(attempt) {
+            val request =
+                remember(page, attempt) {
+                    ImageRequest.Builder(container.context)
+                        .data(page)
+                        .apply {
+                            if (attempt > 0) {
+                                memoryCachePolicy(CachePolicy.DISABLED)
+                                diskCachePolicy(CachePolicy.WRITE_ONLY)
+                            }
+                        }
+                        .build()
+                }
+            AsyncImage(
+                model = request,
+                contentDescription = "Page ${page.index + 1}",
+                imageLoader = container.images,
+                onSuccess = {
+                    success = true
+                    ratio =
+                        it.result.image.width.toFloat() / it.result.image.height.coerceAtLeast(1)
+                },
+                onError = {
+                    success = false
+                    failed = true
+                },
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (failed) {
+            Column(
+                Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Image did not load.")
+                PillButton(
+                    "Retry",
+                    {
+                        failed = false
+                        attempt++
+                    },
+                    modifier = Modifier.testTag("reader-image-retry-${page.index}"),
+                )
+            }
+        }
+    }
+}

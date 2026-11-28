@@ -63,6 +63,7 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
                 container.media.media(ref),
                 container.library.entry(ref),
                 container.media.details(ref),
+                container.library.effectiveProgress(ref),
                 combine(
                     loaded,
                     save,
@@ -71,10 +72,10 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
                     container.sources.excludedScanlators(ref),
                     ::Screen,
                 ),
-            ) { media, entry, details, (load, s, chapters, pulled, excluded) ->
+            ) { media, entry, details, progress, (load, s, chapters, pulled, excluded) ->
                 val read =
                     datedChapters(
-                        readChapters(chapters, entry?.progress),
+                        readChapters(chapters, progress),
                         container.clock.instant(),
                         container.zone(),
                         Locale.getDefault(),

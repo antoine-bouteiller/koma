@@ -22,6 +22,12 @@ INSERT OR REPLACE INTO library_entry (backend, media_id, status, progress, score
 setStatus:
 UPDATE library_entry SET status = ?, updated_at = ? WHERE backend = ? AND media_id = ?;
 
+setProgress:
+UPDATE library_entry SET
+  status = CASE WHEN coalesce(progress, 0.0) > :progress THEN status ELSE :status END,
+  progress = max(coalesce(progress, 0.0), :progress), updated_at = :updated_at
+WHERE backend = :backend AND media_id = :media_id;
+
 setScore:
 UPDATE library_entry SET score = ?, updated_at = ? WHERE backend = ? AND media_id = ?;
 

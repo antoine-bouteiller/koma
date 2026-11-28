@@ -13,6 +13,7 @@ import app.koma.data.KomaDatabase
 import app.koma.data.LibraryRepository
 import app.koma.data.LibraryUpdater
 import app.koma.data.MediaRepository
+import app.koma.data.ReaderRepository
 import app.koma.data.SourceRepository
 import app.koma.data.Store
 import app.koma.source.CatalogSource
@@ -100,6 +101,7 @@ class AppContainer(
     val history = HistoryRepository(store, backend, media)
     val account = AccountRepository(store, backend)
     val sources = SourceRepository(store, sources, clock)
+    val reader = ReaderRepository(store, backend, media, clock, library, this.sources)
     val updater = LibraryUpdater(store, library, history, media, this.sources)
     val theme = ThemePreferences(preferences)
     val autoUpdate = AutoUpdatePreferences(preferences, scheduleLibraryUpdate)

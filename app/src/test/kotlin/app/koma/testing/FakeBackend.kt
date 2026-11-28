@@ -79,8 +79,14 @@ class FakeBackend(override val name: String = "Shelfie", signedIn: Boolean = tru
     }
 
     /** Files [ref] in the library, as an edit made elsewhere would. */
-    fun file(ref: MediaRef, status: ListStatus, updatedAt: Long = 0, score: Double? = null) {
-        val entry = ListEntry(ref, status, null, score, updatedAt)
+    fun file(
+        ref: MediaRef,
+        status: ListStatus,
+        updatedAt: Long = 0,
+        score: Double? = null,
+        progress: Double? = null,
+    ) {
+        val entry = ListEntry(ref, status, progress, score, updatedAt)
         entries[ref] = entry
         pending += ListChange.Upsert(entry)
     }
@@ -117,15 +123,22 @@ class FakeBackend(override val name: String = "Shelfie", signedIn: Boolean = tru
         return page
     }
 
+    override suspend fun entry(ref: MediaRef): ListEntry? {
+        calls += "entry(${ref.id})"
+        waitFor("entry")
+        return entries[ref]
+    }
+
     override suspend fun addEntry(
         ref: MediaRef,
         status: ListStatus,
         progress: Double?,
         score: Double?,
     ) {
-        calls += "addEntry(${ref.id}, $status)"
+        calls += "addEntry(${ref.id}, $status${progress?.let { ", progress=$it" }.orEmpty()})"
+        waitFor("addEntry")
         if (ref in entries) throw IOException("${ref.id} is in the library.")
-        file(ref, status)
+        file(ref, status, score = score, progress = progress)
     }
 
     override suspend fun updateEntry(
@@ -134,10 +147,12 @@ class FakeBackend(override val name: String = "Shelfie", signedIn: Boolean = tru
         progress: Double?,
         score: Double?,
     ) {
-        calls += "updateEntry(${ref.id}, $status${score?.let { ", $it" }.orEmpty()})"
+        calls +=
+            "updateEntry(${ref.id}, $status${score?.let { ", $it" }.orEmpty()}${progress?.let { ", progress=$it" }.orEmpty()})"
+        waitFor("updateEntry")
         val entry = entries[ref] ?: throw IOException("${ref.id} is not in the library.")
         val rated = if (score == null) entry.score else score.takeIf { it > 0 }
-        file(ref, status ?: entry.status, score = rated)
+        file(ref, status ?: entry.status, score = rated, progress = progress ?: entry.progress)
     }
 
     override suspend fun readEvents(

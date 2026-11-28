@@ -19,11 +19,20 @@ const val TEST_SOURCE = "https://source.test"
  * A source on Mihon's extension API with ids, titles and a site Atsumaru could not produce. Its
  * search and chapters answer the JSON of [mangas] and [chapters].
  */
-class TestSource(
+open class TestSource(
     private val label: String = "Test Source",
     private val key: Long = 77L,
     private val site: String = TEST_SOURCE,
+    private val transport: okhttp3.OkHttpClient? = null,
 ) : KeiSource() {
+    override fun okhttp3.OkHttpClient.Builder.configureClient(): okhttp3.OkHttpClient.Builder =
+        apply {
+            transport?.interceptors?.forEach { addInterceptor(it) }
+        }
+
+    override suspend fun getImageUrl(page: Page): String =
+        client.get("$baseUrl/image?url=${page.url}", Fetch.XHR).parseAs<String>()
+
     override val name: String
         get() = label
 
@@ -82,7 +91,10 @@ class TestSource(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> =
-        throw UnsupportedOperationException()
+        client
+            .get("$baseUrl/chapter/${chapter.url}", Fetch.XHR)
+            .parseAs<List<String>>()
+            .mapIndexed { index, url -> Page(index, imageUrl = url) }
 
     @Serializable private class Hit(val url: String, val title: String)
 

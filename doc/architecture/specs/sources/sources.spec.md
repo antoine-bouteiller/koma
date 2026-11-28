@@ -531,8 +531,9 @@ Source tests stub each source's API with `FakeNetwork`, through the client sourc
   title-screen, binding and reader tests run against it, then they show the stub's values.
   — demonstrates `[SO-10]`~~
 - `[VC-17.1]` Given a test `HttpSource` with ids and titles that Atsumaru could not produce, when the
-  title-screen and binding tests run against it, then they show the stub's values. The reader is
-  not built yet: `doc/architecture/specs/reader.spec.md` `[VC-3]` covers a test source once it is.
+  title-screen and binding tests run against it, then they show the stub's values. The reader
+  source boundary is also exercised by `SourcePageFetcherTest` with a test source and by
+  `doc/architecture/specs/reader.spec.md` `[VC-3]` with Atsumaru.
   — demonstrates `[SO-10]`
 - `[VC-19]` Given media `Solo Leveling` with variant `Na Honjaman Level Up`, and a test source
   without a finder whose search answers `Solo Leveling: Ragnarok` for the first variant and

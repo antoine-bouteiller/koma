@@ -264,6 +264,13 @@ class AppHarness : TestRule {
         awaitIdle()
     }
 
+    fun <T> work(action: suspend () -> T): T {
+        var result: Result<T>? = null
+        compose.runOnIdle { MainScope().launch { result = runCatching { action() } } }
+        awaitIdle()
+        return checkNotNull(result).getOrThrow()
+    }
+
     fun node(tag: String): SemanticsNodeInteraction = compose.onNodeWithTag(tag)
 
     fun tap(tag: String) {

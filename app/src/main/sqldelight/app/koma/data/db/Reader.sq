@@ -1,0 +1,39 @@
+-- Private data, dropped at sign-out: progress the backend has not received yet.
+CREATE TABLE IF NOT EXISTS progress_outbox (backend TEXT NOT NULL, media_id TEXT NOT NULL, progress REAL NOT NULL, queued_at INTEGER NOT NULL, PRIMARY KEY (backend, media_id));
+-- Private data, dropped at sign-out: the page last shown of each unfinished chapter, from 0. The source is Mihon's Source.id.
+CREATE TABLE IF NOT EXISTS reader_position (source INTEGER NOT NULL, chapter_url TEXT NOT NULL, page INTEGER NOT NULL, PRIMARY KEY (source, chapter_url));
+-- Public data, kept across sign-outs: the ReadingMode name the user chose for a media.
+CREATE TABLE IF NOT EXISTS reading_mode (backend TEXT NOT NULL, media_id TEXT NOT NULL, mode TEXT NOT NULL, PRIMARY KEY (backend, media_id));
+
+outbox:
+SELECT progress FROM progress_outbox WHERE backend = ? AND media_id = ?;
+
+putOutbox:
+INSERT OR REPLACE INTO progress_outbox (backend, media_id, progress, queued_at) VALUES (?, ?, ?, ?);
+
+queued:
+SELECT media_id, progress FROM progress_outbox WHERE backend = ? ORDER BY queued_at, media_id;
+
+deleteOutbox:
+DELETE FROM progress_outbox WHERE backend = ? AND media_id = ? AND progress = ?;
+
+clearOutbox:
+DELETE FROM progress_outbox;
+
+position:
+SELECT page FROM reader_position WHERE source = ? AND chapter_url = ?;
+
+putPosition:
+INSERT OR REPLACE INTO reader_position (source, chapter_url, page) VALUES (?, ?, ?);
+
+clearPosition:
+DELETE FROM reader_position WHERE source = ? AND chapter_url = ?;
+
+clearPositions:
+DELETE FROM reader_position;
+
+mode:
+SELECT mode FROM reading_mode WHERE backend = ? AND media_id = ?;
+
+putMode:
+INSERT OR REPLACE INTO reading_mode (backend, media_id, mode) VALUES (?, ?, ?);

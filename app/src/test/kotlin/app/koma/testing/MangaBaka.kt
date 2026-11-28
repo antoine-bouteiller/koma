@@ -38,9 +38,22 @@ fun events(limit: Int, cursor: String, more: Boolean, vararg data: String) =
 
 const val SERIES = "https://api.mangabaka.org/v2/series"
 const val LIBRARY = "https://api.mangabaka.org/v1/my/library"
+const val COLLECTIONS = "https://api.mangabaka.org/v1/series"
 
-fun tag(name: String, weight: String, genre: Boolean = false, spoiler: Boolean = false) =
-    """{"id":${name.hashCode()},"is_spoiler":$spoiler,"is_genre":$genre,"is_explicit":false,"implied_by_tag_ids":[],"parent_id":null,"name":"$name","level":2,"name_path":"$name","series_count":1,"description":null,"content_rating":"safe","weight":"$weight"}"""
+fun collection(language: String, reading: String?) =
+    """{"language":{"iso":"$language","language":"$language"},"reading":${reading?.let { "\"$it\"" } ?: "null"}}"""
+
+fun collections(vararg data: String, next: String? = null, page: Int = 1) =
+    """{"status":200,"data":[${data.joinToString(",")}],"pagination":{"count":${data.size},"next":${next?.let { "\"$it\"" } ?: "null"},"previous":null,"page":$page,"limit":25}}"""
+
+fun tag(
+    name: String,
+    weight: String,
+    genre: Boolean = false,
+    spoiler: Boolean = false,
+    id: Int = name.hashCode(),
+) =
+    """{"id":$id,"is_spoiler":$spoiler,"is_genre":$genre,"is_explicit":false,"implied_by_tag_ids":[],"parent_id":null,"name":"$name","level":2,"name_path":"$name","series_count":1,"description":null,"content_rating":"safe","weight":"$weight"}"""
 
 fun fullSeries(
     id: Int,
@@ -52,5 +65,7 @@ fun fullSeries(
     description: String? = null,
     vararg tags: String,
     alternateTitle: String? = null,
+    originalLanguage: String? = null,
+    totalChapters: Number? = null,
 ) =
-    """{"status":200,"data":{"id":$id,"state":"active","merged_with":null,"authors":[${authors.joinToString(",") { "\"$it\"" }}],"artists":[],"description":${description?.let { "\"$it\"" } ?: "null"},"published":{"start_date":${startDate?.let { "\"$it\"" } ?: "null"},"end_date":null},"status":"$status","type":"manhwa","rating":$rating,"titles":[${alternateTitle?.let { """{"language":"en","traits":[],"title":"$it","is_primary":false},""" } ?: ""}{"language":"en","traits":[],"title":"$title","is_primary":true}],"cover":{"raw":null,"x150":null,"x250":null,"x350":"https://cdn.mangabaka.dev/$id.jpg"},"tags":[${tags.joinToString(",")}]}}"""
+    """{"status":200,"data":{"id":$id,"state":"active","merged_with":null,"authors":[${authors.joinToString(",") { "\"$it\"" }}],"artists":[],"description":${description?.let { "\"$it\"" } ?: "null"},"published":{"start_date":${startDate?.let { "\"$it\"" } ?: "null"},"end_date":null},"status":"$status","type":"manhwa","original_language":${originalLanguage?.let { "\"$it\"" } ?: "null"},"total_chapters":$totalChapters,"rating":$rating,"titles":[${alternateTitle?.let { """{"language":"en","traits":[],"title":"$it","is_primary":false},""" } ?: ""}{"language":"en","traits":[],"title":"$title","is_primary":true}],"cover":{"raw":null,"x150":null,"x250":null,"x350":"https://cdn.mangabaka.dev/$id.jpg"},"tags":[${tags.joinToString(",")}]}}"""

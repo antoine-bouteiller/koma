@@ -16,6 +16,7 @@ import app.koma.data.MediaDetails
 import app.koma.data.MediaRef
 import app.koma.data.Publication
 import app.koma.data.ReadEvent
+import app.koma.data.ReadingDirection
 import app.koma.data.Session
 import app.koma.data.SignInResult
 import app.koma.data.Tag
@@ -26,6 +27,7 @@ import java.net.URLEncoder
 import java.time.Clock
 import java.time.DateTimeException
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.SerialName
@@ -33,6 +35,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 
 private const val API = "https://api.mangabaka.org"
@@ -66,6 +69,7 @@ private class SeriesReply(
 
 @Serializable
 private class RawTag(
+    val id: Long,
     val name: String,
     @SerialName("is_genre") val genre: Boolean = false,
     val weight: String = "unweighted",
@@ -86,10 +90,33 @@ private class FullSeries(
     val rating: Double? = null,
     @SerialName("content_rating") val contentRating: String? = null,
     val description: String? = null,
+    @SerialName("original_language") val originalLanguage: String? = null,
+    @SerialName("total_chapters") val totalChapters: Double? = null,
     val tags: List<RawTag>? = null,
 )
 
 @Serializable private class OneSeries(val data: FullSeries)
+
+@Serializable private class Language(val iso: String)
+
+@Serializable private class Collection(val language: Language, val reading: String? = null)
+
+@Serializable
+private class CollectionPagination(
+    val count: Double,
+    val page: Double,
+    val limit: Double,
+    val next: String?,
+    val previous: String?,
+) {
+    init {
+        next?.toHttpUrl()
+        previous?.toHttpUrl()
+    }
+}
+
+@Serializable
+private class Collections(val data: List<Collection>, val pagination: CollectionPagination)
 
 @Serializable private class Pagination(val cursor: String = "", val more: Boolean = false)
 
@@ -104,6 +131,8 @@ private class Entry(
     val rating: Double? = null,
     @SerialName("updated_at") val updatedAt: String = "",
 )
+
+@Serializable private class EntryReply(val data: Entry)
 
 @Serializable private class Changes(val data: List<RawChange>, val pagination: Pagination)
 
@@ -186,6 +215,7 @@ class MangaBakaBackend(
     clock: Clock,
 ) : Backend {
     private val auth = MangaBakaAuth(http, secrets, browser, clock)
+    private val originalLanguages = ConcurrentHashMap<Long, String>()
 
     override val id = BackendId.MangaBaka
     override val name = "MangaBaka"
@@ -232,6 +262,25 @@ class MangaBakaBackend(
                 )
             }
         CursorPage(changes, body.pagination.cursor, body.pagination.more)
+    }
+
+    override suspend fun entry(ref: MediaRef): ListEntry? = readable {
+        val entry =
+            try {
+                auth.get("$API/v1/my/library/${seriesId(ref)}", EntryReply.serializer()).data
+            } catch (e: HttpException) {
+                if (e.status == 404) return@readable null
+                throw e
+            }
+        val status = STATES[entry.state] ?: return@readable null
+        ListEntry(
+            ref(entry.seriesId),
+            status,
+            entry.progress,
+            entry.rating?.let(::outOfFive),
+            entry.updatedAt.takeIf { it.isNotEmpty() }?.let { Instant.parse(it).toEpochMilli() }
+                ?: 0,
+        )
     }
 
     override suspend fun addEntry(
@@ -317,6 +366,7 @@ class MangaBakaBackend(
                     http.getText("$API/v2/series/${seriesId(ref)}?schema=full"),
                 )
                 .data
+        originalLanguages[s.id] = s.originalLanguage.orEmpty()
         MediaDetails(
             media =
                 Media(
@@ -326,13 +376,13 @@ class MangaBakaBackend(
                     kind = kindOf(s.type),
                     score = s.rating?.let(::outOfFive),
                     adult = adult(s.contentRating),
-                    longStrip = false,
+                    longStrip = s.tags.orEmpty().any { it.id == 93L },
                 ),
             titles = s.titles.orEmpty().map { it.title }.distinct(),
             authors = s.authors.orEmpty(),
             publication = publicationOf(s.status),
             startYear = s.published.startDate?.take(4)?.toIntOrNull(),
-            chapters = null,
+            chapters = s.totalChapters,
             description = s.description.orEmpty().trim(),
             // A series carries dozens of tags; only genres and core ones describe it.
             tags =
@@ -341,6 +391,38 @@ class MangaBakaBackend(
                     .filter { it.genre || it.weight == "core" }
                     .map { Tag(it.name, it.genre, it.spoiler == true, RANKS[it.weight]) },
         )
+    }
+
+    override suspend fun readingDirection(ref: MediaRef): ReadingDirection? = readable {
+        val seriesId = seriesId(ref)
+        val originalLanguage by lazy {
+            val cachedLanguage = originalLanguages[seriesId]
+            if (cachedLanguage != null) cachedLanguage.takeIf { it.isNotEmpty() }
+            else
+                json
+                    .decodeFromString(
+                        OneSeries.serializer(),
+                        http.getText("$API/v2/series/$seriesId?schema=full"),
+                    )
+                    .data
+                    .originalLanguage
+        }
+        var url: String? = "$API/v1/series/$seriesId/collections"
+        var first: Collection? = null
+        var matching: Collection? = null
+        while (url != null) {
+            val page = json.decodeFromString(Collections.serializer(), http.getText(url))
+            if (first == null) first = page.data.firstOrNull()
+            matching = page.data.firstOrNull { it.language.iso == originalLanguage }
+            if (matching != null || (first != null && originalLanguage == null)) break
+            url = page.pagination.next
+        }
+        val collection = matching ?: first
+        when (collection?.reading) {
+            "ltr" -> ReadingDirection.Ltr
+            "rtl" -> ReadingDirection.Rtl
+            else -> null
+        }
     }
 
     override suspend fun replacements(refs: List<MediaRef>): Map<MediaRef, MediaRef> = readable {
