@@ -11,6 +11,7 @@ import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -166,6 +167,36 @@ class MangaBakaAuthTest {
         assertTrue(refused != null)
         assertFalse(auth.sessions.value.signedIn)
         assertNull(secrets.get("mangabaka.session"))
+    }
+
+    @Test
+    fun `a refused write is not retried with another account's token`() = runTest {
+        stubServer("""{"access_token":"account-b","refresh_token":"refresh-b"}""")
+        val write = "https://api.mangabaka.org/v1/my/library/1"
+        network.answer(write, 401, "{}")
+        network.answer("$ISSUER/oauth2/revoke", 200, "{}")
+        session("account-a", "refresh-a", expiresAt = NOW.toEpochMilli() + 60_000)
+        network.whileInFlight = { request ->
+            if (request.url == write && request.headers["Authorization"] == "Bearer account-a") {
+                runBlocking {
+                    auth.signOut()
+                    val signingIn =
+                        async(start = CoroutineStart.UNDISPATCHED) {
+                            auth.signIn()
+                        }
+                    browser.authorize()
+                    assertTrue(signingIn.await().ok)
+                }
+            }
+        }
+
+        val failure = runCatching { auth.send("PATCH", write, """{"progress_chapter":4.5}""") }
+        assertEquals(
+            listOf("Bearer account-a"),
+            network.requests.filter { it.url == write }.map { it.headers["Authorization"] },
+        )
+        assertTrue(failure.exceptionOrNull() is SignedOutException)
+        assertTrue(auth.sessions.value.signedIn)
     }
 
     @Test

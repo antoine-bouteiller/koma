@@ -72,6 +72,7 @@ class MangaBakaAuth(
     private val refreshing = Mutex()
     // Guards each read-then-write of the session, so a reply for an older session never lands.
     private val lock = Any()
+    private var generation = 0
     @Volatile private var ended = ""
     private val current = MutableStateFlow(read())
 
@@ -131,7 +132,7 @@ class MangaBakaAuth(
         try {
             synchronized(lock) {
                 ended = ""
-                keep(Tokens(access, reply.refreshToken, expiresAt(reply)))
+                keep(Tokens(access, reply.refreshToken, expiresAt(reply)), newSession = true)
             }
         } catch (_: IOException) {
             return SignInResult(false, "storage")
@@ -179,11 +180,15 @@ class MangaBakaAuth(
     }
 
     private suspend fun authorized(request: Request.Builder): String {
-        var tokens = current.value ?: throw SignedOutException()
-        if (tokens.expiresAt in 1..clock.millis()) tokens = refresh(tokens)
+        val (initial, session) =
+            synchronized(lock) {
+                (current.value ?: throw SignedOutException()) to generation
+            }
+        var tokens = initial
+        if (tokens.expiresAt in 1..clock.millis()) tokens = refresh(tokens, session)
         var reply = request(request, tokens)
         if (reply.first == 401) {
-            tokens = refresh(tokens)
+            tokens = refresh(tokens, session)
             reply = request(request, tokens)
         }
         if (reply.first !in 200..299) throw HttpException(reply.first)
@@ -195,8 +200,8 @@ class MangaBakaAuth(
             it.code to it.body.string()
         }
 
-    private suspend fun refresh(seen: Tokens): Tokens = refreshing.withLock {
-        val now = current.value ?: throw SignedOutException()
+    private suspend fun refresh(seen: Tokens, session: Int): Tokens = refreshing.withLock {
+        val now = synchronized(lock) { tokensFor(session) }
         // Another caller refreshed meanwhile.
         if (now.accessToken != seen.accessToken) return@withLock now
         val sent = now.refreshToken
@@ -204,8 +209,7 @@ class MangaBakaAuth(
             token(discovery(), "grant_type" to "refresh_token", "refresh_token" to it)
         }
         synchronized(lock) {
-            // Signed out, or in again, while the request was out: the reply is not this session's.
-            val after = current.value ?: throw SignedOutException()
+            val after = tokensFor(session)
             if (after.refreshToken != sent) return@withLock after
             if (reply == null || reply.error == "invalid_grant") {
                 ended = SESSION_ENDED
@@ -222,6 +226,11 @@ class MangaBakaAuth(
             }
             Tokens(access, reply.refreshToken ?: sent, expiresAt(reply)).also(::keep)
         }
+    }
+
+    private fun tokensFor(session: Int): Tokens {
+        if (session != generation) throw SignedOutException()
+        return current.value ?: throw SignedOutException()
     }
 
     private suspend fun discovery(): Discovery = discovering.withLock {
@@ -281,13 +290,15 @@ class MangaBakaAuth(
             }
         }
 
-    private fun keep(tokens: Tokens) {
+    private fun keep(tokens: Tokens, newSession: Boolean = false) {
         secrets.set(KEY, json.encodeToString(Tokens.serializer(), tokens))
+        if (newSession) generation++
         changed(tokens)
     }
 
     private fun forget() {
         secrets.delete(KEY)
+        generation++
         changed(null)
     }
 
