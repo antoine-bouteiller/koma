@@ -210,6 +210,7 @@ fun SettingsSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     subtitle: String? = null,
+    enabled: Boolean = true,
 ) {
     SettingsRow(
         title = title,
@@ -217,13 +218,20 @@ fun SettingsSwitchRow(
         shape = shape,
         tag = tag,
         subtitle = subtitle,
+        enabled = enabled,
         modifier =
             Modifier.clip(shape)
-                .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
+                .toggleable(
+                    checked,
+                    enabled = enabled,
+                    role = Role.Switch,
+                    onValueChange = onCheckedChange,
+                ),
     ) {
         Switch(
             checked = checked,
             onCheckedChange = null,
+            enabled = enabled,
             thumbContent = {
                 Icon(
                     painterResource(if (checked) R.drawable.ic_check else R.drawable.ic_close),

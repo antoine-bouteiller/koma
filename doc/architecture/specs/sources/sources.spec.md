@@ -477,10 +477,11 @@ restrictions keeps the next run's time. Its constraints: `NetworkType.UNMETERED`
 else `CONNECTED`, then `requiresCharging` and `requiresBatteryNotLow`. Either work skips its run
 while the other's runs in the process.
 
-The Settings tab's row "Library", tagged `settings-library`, opens the Library page, whose card
-tagged `auto-update` holds a radio row per interval, tagged
-`auto-update-<interval name, lowercase>`, then the checkbox rows `auto-update-wifi`,
-`auto-update-charging` and `auto-update-battery`, disabled while the interval is `Off`.
+The Settings tab's row "Library", tagged `settings-library`, opens the Library page, laid out as
+the other settings pages. Its section "Automatic updates" holds a group tagged `auto-update` of one
+selectable row per interval, tagged `auto-update-<interval name, lowercase>`. Its section
+"Restrictions" holds the switch rows `auto-update-wifi`, `auto-update-charging` and
+`auto-update-battery`, disabled while the interval is `Off`.
 
 ### [CT-23] Updates tab
 
