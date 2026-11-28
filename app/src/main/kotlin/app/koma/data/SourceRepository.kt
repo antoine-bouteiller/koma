@@ -118,6 +118,11 @@ class SourceRepository(
     suspend fun newChapters(binding: Binding, refresh: Boolean): List<SChapter>? =
         load(binding, refresh)?.found
 
+    /** Whether [binding]'s chapter list is stored. */
+    fun listed(binding: Binding): Boolean = store.read {
+        chapterQueries.listed(binding.source, binding.mangaUrl).executeAsOne() > 0
+    }
+
     private class Loaded(val chapters: List<SChapter>, val found: List<SChapter>)
 
     private suspend fun load(binding: Binding, refresh: Boolean): Loaded? {
@@ -143,9 +148,7 @@ class SourceRepository(
     }
 
     private fun stored(binding: Binding): List<SChapter>? = store.read {
-        if (chapterQueries.listed(binding.source, binding.mangaUrl).executeAsOne() == 0L) {
-            return@read null
-        }
+        if (!listed(binding)) return@read null
         chapterQueries
             .stored(binding.source, binding.mangaUrl) { url, name, scanlator, number, uploaded ->
                 SChapter.create().apply {

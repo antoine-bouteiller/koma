@@ -39,15 +39,17 @@ class LibraryUpdater(
         if (sync()) updateChapters(onTitle) else UpdateReport(emptyList(), emptyList())
 
     /**
-     * Announces each title to [onTitle] before loading its chapters. A title whose chapters fail to
-     * load is skipped. Found chapters of hidden scanlators, and outdated part chapters, go
+     * Announces each title to [onTitle] before loading its chapters, counting only the titles it
+     * fetches or binds: an unfollowed title with a stored list is left out. A title whose chapters
+     * fail to load is skipped. Found chapters of hidden scanlators, and outdated part chapters, go
      * unreported.
      */
     suspend fun updateChapters(onTitle: suspend (ChapterUpdate) -> Unit = {}): UpdateReport {
         val none = UpdateReport(emptyList(), emptyList())
         val generation = store.generation
         if (sources.count == 0) return none
-        val items = library.library.first().items.filter { it.media.kind != Kind.Novel }
+        val items =
+            library.library.first().items.filter { it.media.kind != Kind.Novel && scanned(it) }
         val unmatched = mutableListOf<String>()
         val found = mutableListOf<FoundChapters>()
         for ((index, item) in items.withIndex()) {
@@ -64,6 +66,13 @@ class LibraryUpdater(
             } catch (_: Exception) {}
         }
         return UpdateReport(unmatched, found)
+    }
+
+    /** Whether an update fetches the title's chapters, or searches a source for it. */
+    private suspend fun scanned(item: LibraryItem): Boolean {
+        if (item.status in FOLLOWED) return true
+        val binding = sources.binding(item.media.ref).first() ?: return true
+        return !sources.listed(binding)
     }
 
     /** The names of the chapters found on the title; null when no source binds it. */

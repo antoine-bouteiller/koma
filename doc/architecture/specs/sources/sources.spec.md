@@ -251,6 +251,7 @@ class SourceRepository(store: Store, sources: List<CatalogSource>, clock: Clock)
     suspend fun newChapters(binding: Binding, refresh: Boolean): List<SChapter>?
                                                                // loads as chapters does; answers
                                                                // what the fetch found
+    fun listed(binding: Binding): Boolean                      // its chapter list is stored
     fun excludedScanlators(ref: MediaRef): Flow<Set<String>>   // from the store
     suspend fun showScanlator(ref: MediaRef, scanlator: String, shown: Boolean)
     fun source(id: Long): HttpSource?                          // null when sources() lacks it
@@ -412,8 +413,10 @@ val startLibraryUpdate: () -> Unit
 `updateChapters()`:
 
 1. Ends when Koma lists no source.
-2. Takes each title of the stored `Library.items` in turn, novels left out, and stops at a sign-out
-   (`Store.generation`), reporting nothing then. It announces the title to `onTitle`, then loads
+2. Takes each title of the stored `Library.items` in turn, and stops at a sign-out
+   (`Store.generation`), reporting nothing then. It leaves out novels and the titles it would
+   neither fetch nor search: a title not filed `Reading` or `Rereading` whose binding's list is
+   stored. The announced `total` counts only the titles it takes. It announces the title to `onTitle`, then loads
    its chapters: the title's stored binding, else `resolve(media.loadDetails(ref))`, gives its
    source manga; a title no source binds is skipped and reported unmatched. It then calls
    `newChapters(binding, refresh = status in { Reading, Rereading })`, and reports the chapters it
@@ -539,8 +542,8 @@ Source tests stub each source's API with `FakeNetwork`, through the client sourc
   the reading title's chapters again, and the completed title's until one fetch succeeds.
   — demonstrates `[SO-14]`
 - `[VC-22]` Given the library of `[VC-21]`, when the library first opens, then each title's chapter
-  request goes out after the background update announced that title, with its position out of 2.
-  — demonstrates `[SO-15]`
+  request goes out after the background update announced that title, with its position out of 2;
+  a pull then announces only the reading title, as 1 of 1. — demonstrates `[SO-15]`
 - `[VC-23]` Given the library of `[VC-21]` with progress 1.1 on the reading title, whose chapters
   are 1, 1.1, 2 by Team Z, 2 by Team Y and one without a number, and progress 1 on the completed
   title, whose only chapter is 1, when the library opens, then the reading title's cover shows 3

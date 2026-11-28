@@ -331,4 +331,14 @@ class LibraryUpdateTest {
             named,
         )
     }
+
+    @Test
+    fun `the background update counts only the titles whose chapters it fetches`() {
+        library()
+        app.launch()
+        app.libraryUpdates.clear()
+
+        pull()
+        assertEquals(listOf(ChapterUpdate("Solo Leveling", 1, 1)), app.libraryUpdates)
+    }
 }
