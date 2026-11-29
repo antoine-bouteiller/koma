@@ -28,6 +28,7 @@ fun GlassIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
@@ -40,13 +41,19 @@ fun GlassIconButton(
             .size(40.dp)
             .clip(shape)
             .background(colors.surfaceVariant.copy(alpha = if (dark) 0.35f else 0.6f))
-            .clickable(source, indication = null, role = Role.Button, onClick = onClick),
+            .clickable(
+                source,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painterResource(icon),
             contentDescription = contentDescription,
-            tint = colors.onSurfaceVariant,
+            tint = colors.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f),
             modifier = Modifier.size(24.dp),
         )
     }

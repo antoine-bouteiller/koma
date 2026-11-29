@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasStateDescription
@@ -382,6 +383,26 @@ class ReaderTest {
         }
         app.awaitIdle()
         current(3, 3)
+    }
+
+    @Test
+    fun `the chapter buttons open the next and previous chapters`() {
+        fixture("c2" to 2f, "c1" to 1f)
+        pages("c1", 2)
+        pages("c2", 3)
+        open("c1")
+        next()
+        app.node("reader-pages").performTouchInput { click(center) }
+        app.node("reader-previous-chapter").assertIsNotEnabled()
+        app.tap("reader-next-chapter")
+        current(1, 3)
+        assertTrue(app.images.contains("${IMAGE}c2-1.png"))
+        app.node("reader-controls").assert(hasAnyDescendant(hasText("Chapter 2.0")))
+        app.node("reader-next-chapter").assertIsNotEnabled()
+        app.tap("reader-previous-chapter")
+        // Finished on its last page, chapter 1 kept no position and opens at its start.
+        current(1, 2)
+        app.node("reader-controls").assert(hasAnyDescendant(hasText("Chapter 1.0")))
     }
 
     @Test

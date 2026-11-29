@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
@@ -55,6 +56,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
@@ -266,7 +268,7 @@ fun ReaderView(
         }
         val strip = state.mode == ReadingMode.LongStrip
         AnimatedVisibility(
-            visible = controls && jump != null && state.pages.size > 1,
+            visible = controls,
             enter =
                 if (strip) slideInHorizontally { it } + fadeIn()
                 else slideInVertically { it } + fadeIn(),
@@ -276,24 +278,44 @@ fun ReaderView(
             modifier = Modifier.align(if (strip) Alignment.CenterEnd else Alignment.BottomCenter),
         ) {
             val scope = rememberCoroutineScope()
-            PageSlider(
+            val chapter = state.chapter
+            ChapterNavigator(
                 page = state.page,
-                count = state.pages.size,
+                count = if (jump == null) 0 else state.pages.size,
                 mode = state.mode,
                 onPage = { page -> scope.launch { jump?.invoke(page) } },
+                previous = chapter?.neighbor(false) != null,
+                next = chapter?.neighbor(true) != null,
+                onChapter = model::skip,
             )
         }
     }
 }
 
 /**
- * The pages of the chapter along the reading axis: down the right edge of a strip, else along the
- * bottom, its first page on the right when read right to left.
+ * The pages of the chapter along the reading axis, between the buttons to the previous and next
+ * chapters: down the right edge of a strip, else along the bottom, its first page on the right when
+ * read right to left. The slider shows only for a chapter of [count] pages above one.
  */
 @Composable
-private fun PageSlider(page: Int, count: Int, mode: ReadingMode?, onPage: (Int) -> Unit) {
+private fun ChapterNavigator(
+    page: Int,
+    count: Int,
+    mode: ReadingMode?,
+    onPage: (Int) -> Unit,
+    previous: Boolean,
+    next: Boolean,
+    onChapter: (forward: Boolean) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    val slider = remember(count) { SliderState(page.toFloat(), count - 2, 0f..(count - 1f)) }
+    val slider =
+        remember(count) {
+            SliderState(
+                page.toFloat(),
+                (count - 2).coerceAtLeast(0),
+                0f..(count - 1f).coerceAtLeast(1f),
+            )
+        }
     LaunchedEffect(slider, page) { if (!slider.isDragging) slider.value = page.toFloat() }
     val shown = slider.value.roundToInt()
     val onChange = { value: Float ->
@@ -304,7 +326,30 @@ private fun PageSlider(page: Int, count: Int, mode: ReadingMode?, onPage: (Int) 
     val label = MaterialTheme.typography.labelLarge
     // A tap on the slider's band must not reach the pages under it.
     val band = Modifier.pointerInput(Unit) { detectTapGestures {} }
-    if (mode == ReadingMode.LongStrip) {
+    val strip = mode == ReadingMode.LongStrip
+    // Skip icons point along the row; a strip's column turns them to point up and down.
+    val turn = Modifier.graphicsLayer { rotationZ = if (strip) 90f else 0f }
+    val previousButton =
+        @Composable {
+            GlassIconButton(
+                R.drawable.ic_skip_previous,
+                contentDescription = "Previous chapter",
+                onClick = { onChapter(false) },
+                enabled = previous,
+                modifier = turn.testTag("reader-previous-chapter"),
+            )
+        }
+    val nextButton =
+        @Composable {
+            GlassIconButton(
+                R.drawable.ic_skip_next,
+                contentDescription = "Next chapter",
+                onClick = { onChapter(true) },
+                enabled = next,
+                modifier = turn.testTag("reader-next-chapter"),
+            )
+        }
+    if (strip) {
         Column(
             band
                 .windowInsetsPadding(
@@ -316,16 +361,23 @@ private fun PageSlider(page: Int, count: Int, mode: ReadingMode?, onPage: (Int) 
                 .fillMaxHeight(0.6f)
                 .width(48.dp)
                 .background(colors.surfaceContainer, PillShape)
-                .padding(vertical = 12.dp),
+                .padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("${shown + 1}", style = label, color = colors.onSurface)
-            VerticalSlider(
-                slider,
-                onValueChange = onChange,
-                modifier = Modifier.weight(1f).padding(vertical = 8.dp).testTag("reader-slider"),
-            )
-            Text("$count", style = label, color = colors.onSurfaceVariant)
+            previousButton()
+            if (count > 1) {
+                Text("${shown + 1}", style = label, color = colors.onSurface)
+                VerticalSlider(
+                    slider,
+                    onValueChange = onChange,
+                    modifier =
+                        Modifier.weight(1f).padding(vertical = 8.dp).testTag("reader-slider"),
+                )
+                Text("$count", style = label, color = colors.onSurfaceVariant)
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            nextButton()
         }
     } else {
         // Right to left lays the whole band out mirrored, its first page at the right.
@@ -341,17 +393,35 @@ private fun PageSlider(page: Int, count: Int, mode: ReadingMode?, onPage: (Int) 
                             WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
                         )
                     )
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("${shown + 1}", style = label, color = colors.onSurface)
-                Slider(
-                    slider,
-                    onValueChange = onChange,
-                    modifier =
-                        Modifier.weight(1f).padding(horizontal = 16.dp).testTag("reader-slider"),
-                )
-                Text("$count", style = label, color = colors.onSurfaceVariant)
+                previousButton()
+                if (count > 1) {
+                    Text(
+                        "${shown + 1}",
+                        style = label,
+                        color = colors.onSurface,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                    Slider(
+                        slider,
+                        onValueChange = onChange,
+                        modifier =
+                            Modifier.weight(1f)
+                                .padding(horizontal = 16.dp)
+                                .testTag("reader-slider"),
+                    )
+                    Text(
+                        "$count",
+                        style = label,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                nextButton()
             }
         }
     }

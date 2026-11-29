@@ -6,6 +6,7 @@ import app.koma.AppContainer
 import app.koma.data.MediaRef
 import app.koma.data.ReaderChapter
 import app.koma.data.ReadingMode
+import eu.kanade.tachiyomi.source.model.SChapter
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,11 +45,19 @@ class ReaderViewModel(private val container: AppContainer, ref: MediaRef, chapte
         writes.launch { reader.setMode(session.ref, mode) }
     }
 
-    fun cross(forward: Boolean): Boolean {
-        val chapter = screen.value.chapter ?: return false
-        val index = chapter.shownChapters.indexOfFirst { it.url == chapter.chapter.url }
-        val next = chapter.shownChapters.getOrNull(index + if (forward) -1 else 1) ?: return false
-        openingPage = if (forward) 0 else Int.MAX_VALUE
+    /**
+     * Pages past the chapter's end or start: the next chapter's first page, or the previous's last.
+     */
+    fun cross(forward: Boolean): Boolean = go(forward, if (forward) 0 else Int.MAX_VALUE)
+
+    /** Opens the next or previous chapter where the user left it. */
+    fun skip(forward: Boolean) {
+        go(forward, null)
+    }
+
+    private fun go(forward: Boolean, page: Int?): Boolean {
+        val next = screen.value.chapter?.neighbor(forward) ?: return false
+        openingPage = page
         screen.value = ReaderState(next.url, mode = screen.value.mode)
         load()
         return true
@@ -122,4 +131,10 @@ class ReaderViewModel(private val container: AppContainer, ref: MediaRef, chapte
                 reader.savePosition(session, chapter.source.id, chapter.chapter.url, page)
         }
     }
+}
+
+/** The chapter read after this one when [forward], else before; reading runs up the shown list. */
+fun ReaderChapter.neighbor(forward: Boolean): SChapter? {
+    val index = shownChapters.indexOfFirst { it.url == chapter.url }
+    return shownChapters.getOrNull(index + if (forward) -1 else 1)
 }
