@@ -4,7 +4,9 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -15,12 +17,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,7 +35,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalSlider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -41,6 +48,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -51,12 +59,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -73,6 +83,7 @@ import app.koma.data.ReaderPage
 import app.koma.data.ReadingMode
 import app.koma.ui.GlassIconButton
 import app.koma.ui.PillButton
+import app.koma.ui.PillShape
 import app.koma.ui.TitleFont
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
@@ -82,6 +93,8 @@ import coil3.request.maxBitmapSize
 import coil3.size.Dimension
 import coil3.size.Precision
 import coil3.size.Size
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 fun ReaderView(
@@ -97,6 +110,8 @@ fun ReaderView(
     val title by model.title.collectAsStateWithLifecycle()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     var controls by rememberSaveable { mutableStateOf(false) }
+    // Scrolls the pages shown to a page, from 0; null while none are.
+    var jump by remember { mutableStateOf<(suspend (Int) -> Unit)?>(null) }
     LaunchedEffect(state.url) { onChapter(state.url) }
     ImmersiveSystemBars(hidden = !controls)
     Box(
@@ -149,6 +164,10 @@ fun ReaderView(
                                         }
                                     }
                             }
+                            DisposableEffect(list) {
+                                jump = { list.scrollToItem(it + 1) }
+                                onDispose { jump = null }
+                            }
                             BoxWithConstraints(Modifier.fillMaxSize().testTag("reader-strip")) {
                                 LazyColumn(
                                     state = list,
@@ -190,6 +209,10 @@ fun ReaderView(
                                             else -> model.visible(selected - 1)
                                         }
                                     }
+                            }
+                            DisposableEffect(pager) {
+                                jump = { pager.scrollToPage(it + 1) }
+                                onDispose { jump = null }
                             }
                             Box(
                                 Modifier.fillMaxSize()
@@ -241,8 +264,100 @@ fun ReaderView(
                 onMode = model::choose,
             )
         }
+        val strip = state.mode == ReadingMode.LongStrip
+        AnimatedVisibility(
+            visible = controls && jump != null && state.pages.size > 1,
+            enter =
+                if (strip) slideInHorizontally { it } + fadeIn()
+                else slideInVertically { it } + fadeIn(),
+            exit =
+                if (strip) slideOutHorizontally { it } + fadeOut()
+                else slideOutVertically { it } + fadeOut(),
+            modifier = Modifier.align(if (strip) Alignment.CenterEnd else Alignment.BottomCenter),
+        ) {
+            val scope = rememberCoroutineScope()
+            PageSlider(
+                page = state.page,
+                count = state.pages.size,
+                mode = state.mode,
+                onPage = { page -> scope.launch { jump?.invoke(page) } },
+            )
+        }
     }
 }
+
+/**
+ * The pages of the chapter along the reading axis: down the right edge of a strip, else along the
+ * bottom, its first page on the right when read right to left.
+ */
+@Composable
+private fun PageSlider(page: Int, count: Int, mode: ReadingMode?, onPage: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val slider = remember(count) { SliderState(page.toFloat(), count - 2, 0f..(count - 1f)) }
+    LaunchedEffect(slider, page) { if (!slider.isDragging) slider.value = page.toFloat() }
+    val shown = slider.value.roundToInt()
+    val onChange = { value: Float ->
+        val before = slider.value.roundToInt()
+        slider.value = value
+        if (value.roundToInt() != before) onPage(value.roundToInt())
+    }
+    val label = MaterialTheme.typography.labelLarge
+    // A tap on the slider's band must not reach the pages under it.
+    val band = Modifier.pointerInput(Unit) { detectTapGestures {} }
+    if (mode == ReadingMode.LongStrip) {
+        Column(
+            band
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.End + WindowInsetsSides.Vertical
+                    )
+                )
+                .padding(end = 8.dp)
+                .fillMaxHeight(0.6f)
+                .width(48.dp)
+                .background(colors.surfaceContainer, PillShape)
+                .padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("${shown + 1}", style = label, color = colors.onSurface)
+            VerticalSlider(
+                slider,
+                onValueChange = onChange,
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp).testTag("reader-slider"),
+            )
+            Text("$count", style = label, color = colors.onSurfaceVariant)
+        }
+    } else {
+        // Right to left lays the whole band out mirrored, its first page at the right.
+        val direction =
+            if (mode == ReadingMode.PagedRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+            Row(
+                band
+                    .fillMaxWidth()
+                    .background(colors.surfaceContainer, BottomBarShape)
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                        )
+                    )
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("${shown + 1}", style = label, color = colors.onSurface)
+                Slider(
+                    slider,
+                    onValueChange = onChange,
+                    modifier =
+                        Modifier.weight(1f).padding(horizontal = 16.dp).testTag("reader-slider"),
+                )
+                Text("$count", style = label, color = colors.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+private val BottomBarShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
 
 /** The bar the middle tap brings in: back, the title and chapter shown, and the mode menu. */
 @Composable

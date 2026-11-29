@@ -1,6 +1,7 @@
 package app.koma.reader
 
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -12,7 +13,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import app.koma.data.BackendId
@@ -344,6 +347,41 @@ class ReaderTest {
         app.tap("reader-back")
         app.missing("reader")
         app.has("title")
+    }
+
+    @Test
+    fun `paged, the slider runs along the bottom and jumps to a page`() {
+        fixture("c1" to 1f)
+        pages("c1", 3)
+        open("c1")
+        app.node("reader-pages").performTouchInput { click(center) }
+        val screen = app.node("reader").fetchSemanticsNode().boundsInRoot
+        val slider = app.node("reader-slider").fetchSemanticsNode().boundsInRoot
+        assertTrue(slider.width > slider.height)
+        assertTrue(slider.top > screen.height * 0.75f)
+        app.node("reader-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
+        app.awaitIdle()
+        current(3, 3)
+    }
+
+    @Test
+    fun `in a strip, the slider runs down the right edge and jumps to a page`() {
+        fixture("c1" to 1f, strip = true)
+        pages("c1", 3)
+        open("c1")
+        app.node("reader-pages").performTouchInput { click(center) }
+        val screen = app.node("reader").fetchSemanticsNode().boundsInRoot
+        val slider = app.node("reader-slider").fetchSemanticsNode().boundsInRoot
+        assertTrue(slider.height > slider.width)
+        assertTrue(slider.left > screen.width * 0.75f)
+        app.node("reader-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        app.awaitIdle()
+        current(2, 3)
+        app.node("reader-slider").performTouchInput {
+            swipeDown(startY = height * 0.2f, endY = height * 0.95f)
+        }
+        app.awaitIdle()
+        current(3, 3)
     }
 
     @Test
