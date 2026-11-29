@@ -587,6 +587,20 @@ class ReaderTest {
     }
 
     @Test
+    fun `a chapter the backend already counted stays read once finished`() {
+        fixture("c2" to 2f, "c1" to 1f, progress = 0.0)
+        pages("c1", 2)
+        pages("c2", 2)
+        remote("reading", 1.0)
+        open("c1")
+        next()
+        assertTrue(writes().isEmpty())
+        app.back()
+        app.node("title-content").performScrollToNode(hasTestTag("chapter-m/c1"))
+        app.node("chapter-m/c1").assert(hasStateDescription("Read"))
+    }
+
+    @Test
     fun `finishing adds a reading entry when the library lacks the title`() {
         fixture("c45" to 4.5f, progress = 4.0)
         pages("c45", 2)

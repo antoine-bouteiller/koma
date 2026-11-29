@@ -167,7 +167,7 @@ and `n > effectiveProgress` raises the outbox row to `n`. Flushes never overlap.
 of progress `p`:
 
 1. Read `backend.entry(ref)`. If its progress is at least `p`, or its status is `Completed`,
-   delete the row and stop.
+   store that entry in the library, delete the row and stop.
 2. Status: no entry, `Planning`, `Considering`, `Paused` or `Dropped` becomes `Reading`. `Reading`
    and `Rereading` stay. When the details' `chapters` is known and `p ≥ chapters`, a `Reading`
    status becomes `Completed`.

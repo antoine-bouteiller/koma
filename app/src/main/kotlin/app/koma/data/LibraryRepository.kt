@@ -267,10 +267,22 @@ class LibraryRepository(
                 if (!progressSession(generation)) return
                 if (!store.read { hasQueuedProgress(ref, progress) }) continue
                 if (
-                    remote?.status == ListStatus.Completed || (remote?.progress ?: 0.0) >= progress
+                    remote != null &&
+                        (remote.status == ListStatus.Completed ||
+                            (remote.progress ?: 0.0) >= progress)
                 ) {
                     store.write(generation) {
                         if (progressSession(generation) && hasQueuedProgress(ref, progress)) {
+                            // Without the backend's entry, dropping the queued progress would show
+                            // the chapters it covered unread until the next sync.
+                            libraryEntryQueries.upsert(
+                                name,
+                                ref.id,
+                                remote.status.name,
+                                remote.progress,
+                                remote.score,
+                                remote.updatedAt,
+                            )
                             readerQueries.deleteOutbox(name, ref.id, progress)
                         }
                     }
