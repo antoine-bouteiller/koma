@@ -252,7 +252,7 @@ class ReaderTest {
         )
         open("c1")
         current(1, 2)
-        app.node("reader-pages").performScrollToIndex(2)
+        app.node("reader-pages").performScrollToIndex(1)
         app.awaitIdle()
         current(2, 2)
         app.node("reader-image-1").assertIsDisplayed()
@@ -299,19 +299,42 @@ class ReaderTest {
     }
 
     @Test
-    fun `the strip crosses chapters in both directions using first and last pages`() {
+    fun `the strip runs on into the next chapter and crosses back to the previous's last page`() {
         fixture("c2" to 2f, "c1" to 1f, strip = true)
         pages("c1", 2)
         pages("c2", 2)
         open("c1")
-        app.node("reader-pages").performScrollToIndex(3)
+        assertEquals(1, app.network.requested("${SOURCE_PAGES}c2").size)
+        app.node("reader-pages").performScrollToIndex(2)
         app.awaitIdle()
         current(1, 2)
         assertTrue(app.images.contains("${IMAGE}c2-1.png"))
+        app.node("reader-pages").performScrollToIndex(1)
+        app.awaitIdle()
+        current(2, 2)
+        assertEquals(1, app.network.requested("${SOURCE_PAGES}c1").size)
+        app.back()
+        enter("c2")
         app.node("reader-pages").performScrollToIndex(0)
         app.awaitIdle()
         current(2, 2)
         assertTrue(app.images.contains("${IMAGE}c1-2.png"))
+    }
+
+    @Test
+    fun `a next chapter that failed to load takes its place in the strip once retried`() {
+        fixture("c2" to 2f, "c1" to 1f, strip = true)
+        pages("c1", 2)
+        app.network.answer("${SOURCE_PAGES}c2", 500, "{}")
+        open("c1")
+        app.node("reader-pages").performScrollToIndex(2)
+        app.awaitIdle()
+        app.missing("reader-end")
+        pages("c2", 2)
+        app.tap("reader-following-retry")
+        assertTrue(app.images.contains("${IMAGE}c2-1.png"))
+        app.node("reader-pages").performTouchInput { click(center) }
+        app.node("reader-controls").assert(hasAnyDescendant(hasText("Chapter 2.0")))
     }
 
     @Test
@@ -540,6 +563,7 @@ class ReaderTest {
     fun `offline finishing marks only the covered decimal and flushes on next launch`() {
         fixture("c46" to 4.6f, "c45" to 4.5f, progress = 4.0, state = "plan_to_read")
         pages("c45", 2)
+        pages("c46", 1)
         open("c45", "later")
         app.network.whileInFlight = {}
         app.network.fail("$LIBRARY/1")
@@ -811,6 +835,7 @@ class ReaderTest {
     fun `a read chapter left unfinished reopens on its first page`() {
         fixture("c2" to 2f, "c1" to 1f, progress = 1.0)
         pages("c1", 3)
+        pages("c2", 1)
         open("c1")
         next()
         current(2, 3)

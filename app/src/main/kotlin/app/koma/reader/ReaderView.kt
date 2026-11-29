@@ -10,6 +10,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -50,6 +53,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -84,6 +88,7 @@ import app.koma.data.MediaRef
 import app.koma.data.ReaderPage
 import app.koma.data.ReadingMode
 import app.koma.ui.GlassIconButton
+import app.koma.ui.LoadingState
 import app.koma.ui.PillButton
 import app.koma.ui.PillShape
 import app.koma.ui.TitleFont
@@ -132,42 +137,42 @@ fun ReaderView(
     ) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
             when {
-                state.loading -> Text("Loading…", Modifier.align(Alignment.Center))
+                state.loading -> LoadingState("Loading chapter")
                 state.failed ->
-                    Column(
-                        Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("Pages did not load.")
-                        PillButton(
-                            "Retry",
-                            model::load,
-                            modifier = Modifier.testTag("reader-retry"),
-                        )
-                    }
+                    ChapterFailure(
+                        model::load,
+                        Modifier.fillMaxSize(),
+                        retryTag = "reader-retry",
+                    )
                 state.pages.isEmpty() -> Text("No pages.", Modifier.align(Alignment.Center))
                 else ->
-                    key(state.chapter, state.mode) {
+                    key(state.chapters.first(), state.mode) {
+                        val slots = remember(state.chapters) { slots(state.chapters) }
+                        val latest by rememberUpdatedState(slots)
+                        val opening = remember { slots.indexOf(state.current, state.page) }
+                        val onSlot: suspend (Slot?) -> Unit = { slot ->
+                            when (slot) {
+                                Slot.Previous -> model.crossBack()
+                                is Slot.Page -> model.visible(slot.chapter, slot.page)
+                                else -> Unit
+                            }
+                        }
+                        val following =
+                            @Composable { modifier: Modifier ->
+                                Following(state, model::retryFollowing, modifier)
+                            }
                         if (state.mode == ReadingMode.LongStrip) {
-                            val list =
-                                rememberLazyListState(initialFirstVisibleItemIndex = state.page + 1)
+                            val list = rememberLazyListState(initialFirstVisibleItemIndex = opening)
                             LaunchedEffect(list) {
                                 snapshotFlow {
-                                        list.firstVisibleItemIndex.takeUnless {
-                                            it == 0 && list.canScrollBackward
+                                        latest.getOrNull(list.firstVisibleItemIndex).takeUnless {
+                                            it == Slot.Previous && list.canScrollBackward
                                         }
                                     }
-                                    .collect { index ->
-                                        when (index) {
-                                            null -> Unit
-                                            0 -> if (!model.cross(false)) list.scrollToItem(1)
-                                            state.pages.size + 1 -> model.cross(true)
-                                            else -> model.visible(index - 1)
-                                        }
-                                    }
+                                    .collect { onSlot(it) }
                             }
                             DisposableEffect(list) {
-                                jump = { list.scrollToItem(it + 1) }
+                                jump = { list.scrollToItem(latest.indexOf(state.current, it)) }
                                 onDispose { jump = null }
                             }
                             val zoom = remember { Zoom() }
@@ -179,45 +184,36 @@ fun ReaderView(
                                     modifier =
                                         Modifier.fillMaxSize().zoomed(zoom).testTag("reader-pages"),
                                 ) {
-                                    item { Box(Modifier.fillParentMaxHeight()) }
-                                    items(state.pages.size, key = { state.pages[it].index }) { index
-                                        ->
-                                        PageImage(
-                                            container,
-                                            state.pages[index],
-                                            lifecycle.isAtLeast(Lifecycle.State.RESUMED),
-                                            stripWidth = constraints.maxWidth,
-                                        ) {
-                                            model.shown(checkNotNull(state.chapter), index)
-                                        }
-                                    }
-                                    item {
-                                        Box(Modifier.fillParentMaxHeight()) {
-                                            Text(
-                                                "No chapter follows.",
-                                                Modifier.testTag("reader-end"),
-                                            )
+                                    items(slots.size, key = { slots[it].key }) { index ->
+                                        when (val slot = slots[index]) {
+                                            Slot.Previous ->
+                                                LoadingState(
+                                                    "Loading the previous chapter",
+                                                    Modifier.fillParentMaxHeight(),
+                                                )
+                                            is Slot.Page ->
+                                                PageImage(
+                                                    container,
+                                                    slot.loaded.pages[slot.page],
+                                                    lifecycle.isAtLeast(Lifecycle.State.RESUMED),
+                                                    stripWidth = constraints.maxWidth,
+                                                ) {
+                                                    model.shown(slot.loaded, slot.page)
+                                                }
+                                            is Slot.Following ->
+                                                following(Modifier.fillParentMaxHeight())
                                         }
                                     }
                                 }
                             }
                         } else {
-                            val pager =
-                                rememberPagerState(initialPage = state.page + 1) {
-                                    state.pages.size + 2
-                                }
+                            val pager = rememberPagerState(initialPage = opening) { latest.size }
                             LaunchedEffect(pager) {
-                                snapshotFlow { pager.settledPage }
-                                    .collect { selected ->
-                                        when (selected) {
-                                            0 -> if (!model.cross(false)) pager.scrollToPage(1)
-                                            state.pages.size + 1 -> model.cross(true)
-                                            else -> model.visible(selected - 1)
-                                        }
-                                    }
+                                snapshotFlow { latest.getOrNull(pager.settledPage) }
+                                    .collect { onSlot(it) }
                             }
                             DisposableEffect(pager) {
-                                jump = { pager.scrollToPage(it + 1) }
+                                jump = { pager.scrollToPage(latest.indexOf(state.current, it)) }
                                 onDispose { jump = null }
                             }
                             Box(
@@ -231,24 +227,22 @@ fun ReaderView(
                                     state = pager,
                                     beyondViewportPageCount = 1,
                                     reverseLayout = state.mode == ReadingMode.PagedRtl,
+                                    key = { latest[it].key },
                                     modifier = Modifier.fillMaxSize().testTag("reader-pages"),
                                 ) { index ->
-                                    when (index) {
-                                        0 -> Box(Modifier.fillMaxSize())
-                                        state.pages.size + 1 ->
-                                            Text(
-                                                "No chapter follows.",
-                                                Modifier.testTag("reader-end"),
-                                            )
-                                        else ->
+                                    when (val slot = latest[index]) {
+                                        Slot.Previous ->
+                                            LoadingState("Loading the previous chapter")
+                                        is Slot.Page ->
                                             PageImage(
                                                 container,
-                                                state.pages[index - 1],
+                                                slot.loaded.pages[slot.page],
                                                 pager.settledPage == index &&
                                                     lifecycle.isAtLeast(Lifecycle.State.RESUMED),
                                             ) {
-                                                model.shown(checkNotNull(state.chapter), index - 1)
+                                                model.shown(slot.loaded, slot.page)
                                             }
+                                        is Slot.Following -> following(Modifier.fillMaxSize())
                                     }
                                 }
                             }
@@ -293,6 +287,67 @@ fun ReaderView(
                 onChapter = model::skip,
             )
         }
+    }
+}
+
+/** What the strip or pager shows at one position. */
+private sealed interface Slot {
+    val key: Any
+
+    /** Before the first chapter shown, when another precedes it. */
+    data object Previous : Slot {
+        override val key = "previous"
+    }
+
+    /** Page [page] of [loaded], the [chapter]th chapter shown. */
+    data class Page(val chapter: Int, val loaded: LoadedChapter, val page: Int) : Slot {
+        override val key
+            get() = "page:${loaded.chapter.chapter.url}:$page"
+    }
+
+    /** After the last chapter shown. */
+    data class Following(val after: LoadedChapter) : Slot {
+        // Changes as a chapter loads, so its first page takes this place rather than follow it.
+        override val key
+            get() = "following:${after.chapter.chapter.url}"
+    }
+}
+
+private fun slots(chapters: List<LoadedChapter>): List<Slot> = buildList {
+    if (chapters.first().chapter.neighbor(false) != null) add(Slot.Previous)
+    chapters.forEachIndexed { index, loaded ->
+        loaded.pages.indices.forEach { add(Slot.Page(index, loaded, it)) }
+    }
+    add(Slot.Following(chapters.last()))
+}
+
+private fun List<Slot>.indexOf(chapter: Int, page: Int): Int = indexOfFirst {
+    it is Slot.Page && it.chapter == chapter && it.page == page
+}
+
+/** The next chapter loading, a failure to load it with Retry, or a note that none follows. */
+@Composable
+private fun Following(state: ReaderState, onRetry: () -> Unit, modifier: Modifier) {
+    when {
+        state.chapters.last().chapter.neighbor(true) == null ->
+            Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("No chapter follows.", Modifier.testTag("reader-end"))
+            }
+        state.followingFailed ->
+            ChapterFailure(onRetry, modifier.fillMaxWidth(), retryTag = "reader-following-retry")
+        else -> LoadingState("Loading the next chapter", modifier)
+    }
+}
+
+@Composable
+private fun ChapterFailure(onRetry: () -> Unit, modifier: Modifier, retryTag: String) {
+    Column(
+        modifier,
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Pages did not load.")
+        PillButton("Retry", onRetry, modifier = Modifier.testTag(retryTag))
     }
 }
 
@@ -515,6 +570,7 @@ private fun ReaderTopBar(
 
 private val TopBarShape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PageImage(
     container: AppContainer,
@@ -586,6 +642,7 @@ private fun PageImage(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        if (!success && !failed) LoadingIndicator(Modifier.align(Alignment.Center))
         if (failed) {
             Column(
                 Modifier.align(Alignment.Center),
