@@ -46,6 +46,16 @@ android {
         }
     }
 
+    // The universal APK serves every ABI not split out.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a")
+            isUniversalApk = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -63,6 +73,8 @@ android {
         abortOnError = true
         // Version checks depend on what was published today; Renovate owns upgrades.
         disable += setOf("AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable")
+        // The universal APK carries the x86 and x86_64 libraries ChromeOS needs.
+        disable += "ChromeOsAbiSupport"
     }
 }
 

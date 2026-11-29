@@ -24,8 +24,12 @@ private class GitHubRelease(
     val assets: List<Asset> = emptyList(),
 )
 
-/** The latest stable release when it is newer than [installed], else null. */
-fun newerRelease(http: OkHttpClient, installed: String): Release? {
+/**
+ * The latest stable release when it is newer than [installed], else null. Its APK is the first
+ * `koma-<abi>.apk` among [abis], in the device's order of preference, else the universal
+ * `koma.apk`.
+ */
+fun newerRelease(http: OkHttpClient, installed: String, abis: List<String>): Release? {
     val request =
         Request.Builder().url(LATEST).header("Accept", "application/vnd.github+json").build()
     val body =
@@ -38,8 +42,9 @@ fun newerRelease(http: OkHttpClient, installed: String): Release? {
     val latest = json.decodeFromString(GitHubRelease.serializer(), body)
     // tools/release.nu tags each release `v<version>`.
     val version = latest.tag.removePrefix("v")
+    val assets = latest.assets.associateBy { it.name }
     val apk =
-        latest.assets.find { it.name == "koma.apk" }
+        (abis.map { "koma-$it.apk" } + "koma.apk").firstNotNullOfOrNull(assets::get)
             ?: throw IOException("The latest release has no koma.apk.")
     return if (versionCode(version) > versionCode(installed)) Release(version, apk.url) else null
 }

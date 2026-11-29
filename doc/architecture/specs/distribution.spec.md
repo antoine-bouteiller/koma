@@ -1,6 +1,6 @@
 ---
 title: Koma distribution
-status: implemented
+status: amended
 author: Antoine Bouteiller
 date: 2026-11-26
 module:
@@ -51,10 +51,12 @@ Releases, and the installed app offers to download it, as ReVanced Manager and M
 | Decision | Choice | Rationale |
 | --- | --- | --- |
 | ~~`[KD-1]` Host~~ | ~~GitHub Releases of the public `antoine-bouteiller/koma` repository. Each release is tagged `v<version>`, carries one asset, `koma.apk`, and semantic-release's notes. Releases from `develop` are prereleases (`1.2.0-beta.1`).~~ | ~~Free, no account beyond GitHub, a stable latest-asset URL, and an unauthenticated API the app can read.~~ |
-| `[KD-1.1]` Host | GitHub Releases of the public `antoine-bouteiller/koma` repository. Each release is tagged `v<version>`, carries one asset, `koma.apk`, and notes generated from its commits (`[CT-2.2]`). Releases from `develop` are prereleases (`1.2.0-beta.1`). | Free, no account beyond GitHub, a stable latest-asset URL, and an unauthenticated API the app can read. |
+| ~~`[KD-1.1]` Host~~ | ~~GitHub Releases of the public `antoine-bouteiller/koma` repository. Each release is tagged `v<version>`, carries one asset, `koma.apk`, and notes generated from its commits (`[CT-2.2]`). Releases from `develop` are prereleases (`1.2.0-beta.1`).~~ | ~~Free, no account beyond GitHub, a stable latest-asset URL, and an unauthenticated API the app can read.~~ |
+| `[KD-1.2]` Host | GitHub Releases of the public `antoine-bouteiller/koma` repository. Each release is tagged `v<version>`, carries two assets, the universal `koma.apk` and `koma-arm64-v8a.apk` (`[KD-16]`), and notes generated from its commits (`[CT-2.3]`). Releases from `develop` are prereleases (`1.2.0-beta.1`). | Free, no account beyond GitHub, a stable latest-asset URL, and an unauthenticated API the app can read. |
 | ~~`[KD-3]` Update banner~~ | ~~When the latest stable release's `versionCode` exceeds the installed `exactDelivery().version`'s, every screen shows "Koma X.Y.Z is available." with a Download button that opens the release's `koma.apk` URL in the browser (`[CT-3]`).~~ | ~~Exact has no API to hand an APK to Android's installer. The browser downloads it, and tapping the download installs it.~~ |
 | ~~`[KD-3.1]` Update banner~~ | ~~When the latest stable release's `versionCode` exceeds the installed `BuildConfig.VERSION_NAME`'s, every screen shows "Koma X.Y.Z is available." with a Download button that opens the release's `koma.apk` URL in the browser (`[CT-3.1]`).~~ | ~~The browser downloads it, and tapping the download installs it, so the app needs no install permission.~~ |
-| `[KD-3.2]` Update pill | When the latest stable release's `versionCode` exceeds the installed `BuildConfig.VERSION_NAME`'s, every screen's header shows an Update pill. It opens a dialog, "Update available" for "Koma X.Y.Z", whose Download fetches `koma.apk` into the app's cache with its progress, then opens Android's installer on it through a `FileProvider` (`[CT-3.2]`). The app holds `REQUEST_INSTALL_PACKAGES`. | As in Morphe Manager: no trip through the browser and its downloads. Android's installer still asks each time (`[NG-3]`). |
+| ~~`[KD-3.2]` Update pill~~ | ~~When the latest stable release's `versionCode` exceeds the installed `BuildConfig.VERSION_NAME`'s, every screen's header shows an Update pill. It opens a dialog, "Update available" for "Koma X.Y.Z", whose Download fetches `koma.apk` into the app's cache with its progress, then opens Android's installer on it through a `FileProvider` (`[CT-3.2]`). The app holds `REQUEST_INSTALL_PACKAGES`.~~ | ~~As in Morphe Manager: no trip through the browser and its downloads. Android's installer still asks each time (`[NG-3]`).~~ |
+| `[KD-3.3]` Update pill | When the latest stable release's `versionCode` exceeds the installed `BuildConfig.VERSION_NAME`'s, every screen's header shows an Update pill. It opens a dialog, "Update available" for "Koma X.Y.Z", whose Download fetches the release's APK for the device's ABI (`[KD-16]`) into the app's cache with its progress, then opens Android's installer on it through a `FileProvider` (`[CT-3.3]`). The app holds `REQUEST_INSTALL_PACKAGES`. | As in Morphe Manager: no trip through the browser and its downloads. Android's installer still asks each time (`[NG-3]`). |
 | ~~`[KD-4]` APK signing~~ | ~~One release upload keystore, used for every published APK: the keystore the AppDrop APKs used.~~ | ~~Android refuses to install over a different signer. Keeping it lets the AppDrop install update in place.~~ |
 | `[KD-4.1]` APK signing | One release upload keystore, used for every published APK: the keystore the Exact APKs used. | Android refuses to install over a different signer, so every release keeps it. The AppDrop and Exact installs it updated in place are another application id, which `app.koma` does not replace. |
 | ~~`[KD-6]` When an APK is built~~ | ~~When semantic-release finds a releasing commit since the last tag: `feat` (minor), `fix` or `perf` (patch), `build(deps)` (patch), or a breaking change (minor, `[KD-13]`). Its `prepare` step runs `tools/release.sh`.~~ | ~~Every release is offered to the installed app, so `docs`, `ci`, `chore`, `refactor`, `style` and `test` commits must not prompt an install.~~ |
@@ -71,14 +73,15 @@ Releases, and the installed app offers to download it, as ReVanced Manager and M
 | `[KD-13.1]` Version line | Releases stay at 0.x: tag `v0.0.0` on the root commit is the base, so the first release is `0.1.0`, and a breaking change bumps the minor version. Leaving 0.x is a deliberate edit of `release-type` in `tools/release.nu`. | Koma is a pre-1.0 personal app. |
 | `[KD-14]` Release tooling | One Nushell script, `tools/release.nu`, run from the dev shell, with the GitHub CLI. It replaces semantic-release, and `tools/commit-msg.nu` replaces commitlint, so the repository has no Node toolchain. Its versions and notes reproduce semantic-release's for every release up to `v0.6.0`. | semantic-release and commitlint were the only Node tools, and they brought a package manager, a lockfile and a pinned runtime that Renovate could bump but not lock. |
 | `[KD-15]` Gradle cache | PR tests and APK assembly share a runner and restore once. The publish workflow's tests save the dependency cache and the signed build only restores it. The archive keeps downloaded dependencies, the wrapper distribution and Robolectric's Maven artifacts. It excludes transforms and task outputs. Exact keys prevent older dependencies from accumulating through fallback restores. | The old whole-directory archive grew to 4.87 GB. Parallel PR jobs restored it twice and raced to save it. |
+| `[KD-16]` ABI split | `assembleRelease` packages `app-arm64-v8a-release.apk`, with only `arm64-v8a` native libraries, and `app-universal-release.apk`, with every ABI's, from one compilation. The update check picks the first `koma-<abi>.apk` among `Build.SUPPORTED_ABIS`, in the device's order, else `koma.apk`. All APKs of a release share one `versionCode`. | The native libraries of the other three ABIs are about half of the universal APK: 40.3 MB against 19.0 MB for `arm64-v8a`. The second APK costs one more packaging step, not a second build. Installs from before the split look for `koma.apk` only, and devices of other ABIs keep using it. |
 
 ```mermaid
 flowchart TB
   P["push to main or develop"] --> G["format · test"]
   G --> S["tools/release.nu: commits since the last tag"]
   S -->|"no releasing commit"| X["nothing published"]
-  S -->|"next version X.Y.Z"| B["assembleRelease with KOMA_VERSION=X.Y.Z<br/>release APK, versionCode(X.Y.Z)"]
-  B --> R[("GitHub release vX.Y.Z<br/>koma.apk · notes")]
+  S -->|"next version X.Y.Z"| B["assembleRelease with KOMA_VERSION=X.Y.Z<br/>universal and arm64-v8a APKs, versionCode(X.Y.Z)"]
+  B --> R[("GitHub release vX.Y.Z<br/>koma.apk · koma-arm64-v8a.apk · notes")]
   R --> Ph["phone: pill on launch → in-app download → installer"]
 ```
 
@@ -94,7 +97,9 @@ flowchart TB
 - `[SO-3.1]` A push whose commits are none of `feat`, `fix`, `perf`, `revert`, `build(deps)` or a
   breaking change publishes nothing. — demonstrated by `[VC-2]`, `[VC-4]`
 - `[SO-4]` PR tests and APK assembly share one dependency restore and the same local Gradle
-  state. — demonstrated by `[VC-5]`
+  state. — demonstrated by `[VC-5.1]`
+- `[SO-5]` An `arm64-v8a` phone updates from `koma-arm64-v8a.apk`; a device of another ABI, or a
+  release without that asset, updates from `koma.apk`. — demonstrated by `[VC-6]`
 
 ## Contracts
 
@@ -116,9 +121,12 @@ defaultConfig {
 The APK links no update store (`[NG-5.1]`). A release build is signed by `KOMA_KEYSTORE` with
 `KOMA_KEYSTORE_PASSWORD`, `KOMA_KEY_ALIAS` and `KOMA_KEY_PASSWORD`, else by the debug key.
 
-### [CT-2.2] Publish job
+### [CT-2.3] Publish job
 
 Kind: boundary · Anchor: `tools/release.nu`
+
+~~`[CT-2.2]` Publish job, carrying `koma.apk` alone~~: the same job, also carrying
+`koma-arm64-v8a.apk` (`[KD-16]`).
 
 ~~`[CT-2]` Publish job, with the `EXACT_*` build variables~~: the same job, with `KOMA_*` ones.
 
@@ -146,9 +154,10 @@ tools/release.nu [--dry-run]   # branch from GITHUB_REF_NAME: main or develop, e
 #                  next number and the latest stable version bumped, with -beta.1
 # --dry-run prints next and its notes, and stops
 KOMA_VERSION=<next> ./gradlew --no-daemon assembleRelease
-cp app/build/outputs/apk/release/app-release.apk koma.apk
+cp app/build/outputs/apk/release/app-universal-release.apk koma.apk
+cp app/build/outputs/apk/release/app-arm64-v8a-release.apk koma-arm64-v8a.apk
 git fetch origin <branch>      # unless origin/<branch> is HEAD or behind it: nothing published, exit 0
-gh release create v<next> koma.apk --target <HEAD> --title v<next> --notes-file - [--prerelease]
+gh release create v<next> koma.apk koma-arm64-v8a.apk --target <HEAD> --title v<next> --notes-file - [--prerelease]
 ```
 
 ```md
@@ -174,9 +183,12 @@ the release. A run whose branch moved on during its build publishes nothing, so 
 releases its commits too, as semantic-release did. The secrets keep their `EXACT_*` names; renaming them is a change in the repository
 settings.
 
-### [CT-3.2] Update pill
+### [CT-3.3] Update pill
 
 Kind: api · Anchor: `app/src/main/kotlin/app/koma/update/`
+
+~~`[CT-3.2]` Update pill, offering `koma.apk` alone~~: the same pill, offering the APK for the
+device's ABI (`[KD-16]`).
 
 ~~`[CT-3]` Update banner, in `app.contract` and `app.ts`~~: the same behavior, in `update/`.
 
@@ -184,12 +196,13 @@ Kind: api · Anchor: `app/src/main/kotlin/app/koma/update/`
 browser download.
 
 ```kotlin
-data class Release(val version: String, val url: String)   // url: the release's koma.apk
+data class Release(val version: String, val url: String)   // url: the chosen APK asset
 
 // GET /repos/antoine-bouteiller/koma/releases/latest (stable only), 10 s timeout.
-// 404 → null; tag `v<V>` with asset koma.apk and versionCode(V) > versionCode(installed) → Release;
+// 404 → null. The APK is the first asset of koma-<abis[0]>.apk, koma-<abis[1]>.apk, …, koma.apk;
+// none of them → IOException. versionCode(V) of tag `v<V>` > versionCode(installed) → Release;
 // otherwise null. Any other failure throws.
-fun newerRelease(http: OkHttpClient, installed: String): Release?
+fun newerRelease(http: OkHttpClient, installed: String, abis: List<String>): Release?
 
 // Writes <apk>.part, then moves it to apk; a non-2xx reply throws HttpException.
 fun downloadApk(http: OkHttpClient, url: String, apk: File, onProgress: (done: Long, total: Long?) -> Unit)
@@ -198,7 +211,7 @@ sealed interface UpdateStep { Offered · Downloading(done: Long, total: Long?) �
 // null: no pill. The dialog's body is a Summary (installed → offered version) or a Progress.
 fun updateState(step: UpdateStep?, dialogOpen: Boolean, installed: String): UpdateState?
 
-// Asks once, with BuildConfig.VERSION_NAME; a failed check shows no pill and is not retried.
+// Asks once, with BuildConfig.VERSION_NAME and Build.SUPPORTED_ABIS; a failed check shows no pill and is not retried.
 // act(): Offered or Failed → download to cacheDir/update/koma.apk, then installApk;
 //        Downloaded → installApk again, without downloading.
 class UpdateViewModel(container: AppContainer) : ViewModel() { val state: StateFlow<UpdateState?> }
@@ -274,9 +287,18 @@ does not have.
   that tag's commit prints its version and its published notes, for every release up to `v0.6.0`.
   On `develop`, a `fix` after `v0.1.0` gives `0.1.1-beta.1`, then `0.1.1-beta.2`; a `feat` after
   `v0.1.1-beta.1` gives `0.2.0-beta.1`. — demonstrates `[SO-3.1]`
-- `[VC-5]` In GitHub Actions, run a PR check twice with unchanged Gradle inputs. The first run
+- ~~`[VC-5]` In GitHub Actions, run a PR check twice with unchanged Gradle inputs. The first run
   saves one dependency archive on a miss. The second restores it once, then runs tests and lint
-  and uploads the debug-signed release APK from the same job. — demonstrates `[SO-4]`
+  and uploads the debug-signed release APK from the same job.~~
+- `[VC-5.1]` In GitHub Actions, run a PR check twice with unchanged Gradle inputs. The first run
+  saves one dependency archive on a miss. The second restores it once, then runs tests and lint
+  and uploads the debug-signed universal and `arm64-v8a` release APKs from the same job.
+  — demonstrates `[SO-4]`
+- `[VC-6]` In `NewerReleaseTest`, with ABIs `arm64-v8a` then `armeabi-v7a`, a release carrying
+  `koma.apk`, `koma-armeabi-v7a.apk` and `koma-arm64-v8a.apk` offers `koma-arm64-v8a.apk`. With
+  ABIs `x86_64` then `x86`, a release carrying `koma.apk` and `koma-arm64-v8a.apk` offers
+  `koma.apk`. A release with neither `koma.apk` nor a matching ABI asset throws `IOException`.
+  — demonstrates `[SO-5]`
 
 ## Caveats
 

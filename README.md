@@ -46,7 +46,7 @@ Run from the repository root, inside the dev shell.
 | `./gradlew testDebugUnitTest` | Runs every test on the JVM with Robolectric, the UI included |
 | `./gradlew lintDebug` | Runs Android Lint; a warning fails it |
 | `./gradlew installDebug` | Installs Koma Dev (`app.koma.dev`) on the device `adb` lists |
-| `./gradlew assembleRelease` | Builds `app/build/outputs/apk/release/app-release.apk`, signed with the debug key unless `KOMA_KEYSTORE` is set |
+| `./gradlew assembleRelease` | Builds `app-universal-release.apk` and `app-arm64-v8a-release.apk` in `app/build/outputs/apk/release/`, signed with the debug key unless `KOMA_KEYSTORE` is set |
 | `nix fmt` | Formats Kotlin (ktfmt), Nix, JSON and YAML |
 
 Android Studio opens the repository as a Gradle project, with Compose previews and Live Edit.
@@ -71,12 +71,13 @@ Two workflows run `format` (`nix flake check`, which fails on unformatted files)
 (`./gradlew testDebugUnitTest lintDebug`):
 
 - [`.github/workflows/check.yml`](.github/workflows/check.yml), on pull requests, builds the
-  release APK on the same runner as tests and lint, with one Gradle cache restore. It signs the
-  APK with the debug key and uploads it as the `koma-debug-apk` artifact, even if tests fail.
+  release APKs on the same runner as tests and lint, with one Gradle cache restore. It signs the
+  APKs with the debug key and uploads them as the `koma-debug-apk` artifact, even if tests fail.
 - [`.github/workflows/publish.yml`](.github/workflows/publish.yml), on pushes to `main` and
   `develop`, runs `publish` after `format` and `test` pass. It runs
   [`tools/release.nu`](tools/release.nu): when the commits since the last tag call for a release,
-  it builds the release APK, and the GitHub release `v<version>` carries it with generated notes.
+  it builds the release APKs, and the GitHub release `v<version>` carries them with generated
+  notes: the universal `koma.apk` and `koma-arm64-v8a.apk`.
   `develop` publishes betas (`1.2.0-beta.1`). `tools/release.nu --dry-run` prints the next version
   and its notes without building or publishing. The design is in
   [`doc/architecture/specs/distribution.spec.md`](doc/architecture/specs/distribution.spec.md).
@@ -95,8 +96,9 @@ root commit.
 Install Koma from
 <https://github.com/antoine-bouteiller/koma/releases/latest/download/koma.apk>. At each launch the
 app asks GitHub for the latest stable release; when it is newer, an Update pill in the header
-offers it. Its dialog downloads the APK inside the app and opens Android's installer on it, which
-asks to install it over the current one. The first time, Android asks to let Koma install apps.
+offers it. Its dialog downloads the APK for the phone's ABI, else the universal `koma.apk`, inside
+the app and opens Android's installer on it, which asks to install it over the current one. The
+first time, Android asks to let Koma install apps.
 
 The publish job reads these repository secrets: `EXACT_KEYSTORE_BASE64`,
 `EXACT_KEYSTORE_PASSWORD`, `EXACT_KEY_ALIAS` and `EXACT_KEY_PASSWORD` (the release upload key). It

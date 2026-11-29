@@ -1,6 +1,7 @@
 #!/usr/bin/env nu
-# Publishes the GitHub release v<version>, carrying koma.apk, when the commits since the last tag
-# call for one. `main` releases X.Y.Z and `develop` releases X.Y.Z-beta.N.
+# Publishes the GitHub release v<version>, carrying koma.apk and koma-arm64-v8a.apk, when the
+# commits since the last tag call for one. `main` releases X.Y.Z and `develop` releases
+# X.Y.Z-beta.N.
 
 const SECTIONS = [
   "⚠ BREAKING CHANGES"
@@ -53,7 +54,8 @@ def main [--dry-run] {
   }
 
   with-env {KOMA_VERSION: $version} { ./gradlew --no-daemon assembleRelease }
-  cp app/build/outputs/apk/release/app-release.apk koma.apk
+  cp app/build/outputs/apk/release/app-universal-release.apk koma.apk
+  cp app/build/outputs/apk/release/app-arm64-v8a-release.apk koma-arm64-v8a.apk
   # Checked after the build, which takes minutes: a newer run releases these commits instead.
   git fetch --quiet origin $branch
   if (git merge-base --is-ancestor FETCH_HEAD HEAD | complete).exit_code != 0 {
@@ -62,7 +64,7 @@ def main [--dry-run] {
   }
   let prerelease = if $beta { [--prerelease] } else { [] }
   (
-    $notes | gh release create $"v($version)" koma.apk
+    $notes | gh release create $"v($version)" koma.apk koma-arm64-v8a.apk
       --target (git rev-parse HEAD | str trim)
       --title $"v($version)"
       --notes-file -

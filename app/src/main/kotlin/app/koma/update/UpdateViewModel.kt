@@ -1,5 +1,6 @@
 package app.koma.update
 
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.koma.AppContainer
@@ -33,7 +34,11 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch(container.work) {
             val release =
                 try {
-                    newerRelease(container.http, container.installedVersion)
+                    newerRelease(
+                        container.http,
+                        container.installedVersion,
+                        Build.SUPPORTED_ABIS.asList(),
+                    )
                 } catch (_: IOException) {
                     null
                 } catch (_: IllegalArgumentException) {
