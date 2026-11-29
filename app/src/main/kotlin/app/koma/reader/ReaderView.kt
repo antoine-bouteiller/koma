@@ -2,6 +2,7 @@ package app.koma.reader
 
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -52,6 +53,11 @@ import app.koma.ui.TrackHeaderBackdrop
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.maxBitmapSize
+import coil3.size.Dimension
+import coil3.size.Precision
+import coil3.size.Size
 
 @Composable
 fun ReaderView(
@@ -111,7 +117,7 @@ fun ReaderView(
                                     }
                                 }
                         }
-                        Box(Modifier.fillMaxSize().testTag("reader-strip")) {
+                        BoxWithConstraints(Modifier.fillMaxSize().testTag("reader-strip")) {
                             LazyColumn(
                                 state = list,
                                 modifier = Modifier.fillMaxSize().testTag("reader-pages"),
@@ -122,7 +128,7 @@ fun ReaderView(
                                         container,
                                         state.pages[index],
                                         lifecycle.isAtLeast(Lifecycle.State.RESUMED),
-                                        strip = true,
+                                        stripWidth = constraints.maxWidth,
                                     ) {
                                         model.shown(checkNotNull(state.chapter), index)
                                     }
@@ -226,7 +232,8 @@ private fun PageImage(
     container: AppContainer,
     page: ReaderPage,
     active: Boolean,
-    strip: Boolean = false,
+    /** In a strip, the width in pixels the page fills, at whatever height its ratio gives. */
+    stripWidth: Int? = null,
     onShown: () -> Unit,
 ) {
     var ratio by remember(page) { mutableStateOf(1f) }
@@ -236,7 +243,8 @@ private fun PageImage(
     var visible by remember(page) { mutableStateOf(false) }
     LaunchedEffect(success, visible, active) { if (success && visible && active) onShown() }
     Box(
-        (if (strip) Modifier.fillMaxWidth().aspectRatio(ratio) else Modifier.fillMaxSize())
+        (if (stripWidth != null) Modifier.fillMaxWidth().aspectRatio(ratio)
+            else Modifier.fillMaxSize())
             .testTag("reader-image-${page.index}")
             .onGloballyPositioned {
                 val bounds = it.boundsInWindow()
@@ -245,10 +253,21 @@ private fun PageImage(
     ) {
         key(attempt) {
             val request =
-                remember(page, attempt) {
+                remember(page, attempt, stripWidth) {
                     ImageRequest.Builder(container.context)
                         .data(page)
                         .apply {
+                            if (stripWidth != null) {
+                                // Coil would otherwise fit a tall page in the placeholder's square,
+                                // then within 4096 pixels, and stretch it blurry.
+                                size(Size(Dimension(stripWidth), Dimension.Undefined))
+                                precision(Precision.INEXACT)
+                                maxBitmapSize(
+                                    Size(stripWidth, MaxDrawnBytes / BytesPerPixel / stripWidth)
+                                )
+                                // A hardware bitmap cannot outgrow the GPU's texture size.
+                                allowHardware(false)
+                            }
                             if (attempt > 0) {
                                 memoryCachePolicy(CachePolicy.DISABLED)
                                 diskCachePolicy(CachePolicy.WRITE_ONLY)
@@ -291,3 +310,7 @@ private fun PageImage(
         }
     }
 }
+
+// Android refuses to draw a bitmap above 100 MiB.
+private const val MaxDrawnBytes = 100 * 1024 * 1024
+private const val BytesPerPixel = 4

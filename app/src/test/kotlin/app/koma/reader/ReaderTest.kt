@@ -38,7 +38,13 @@ import app.koma.testing.upsert
 import coil3.asImage
 import coil3.decode.DataSource
 import coil3.request.ErrorResult
+import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.request.maxBitmapSize
+import coil3.size.Dimension
+import coil3.size.Size
+import coil3.size.pxOrElse
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -212,6 +218,24 @@ class ReaderTest {
         app.awaitIdle()
         current(2, 2)
         app.node("reader-image-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a strip decodes tall pages at its full width`() {
+        fixture("c1" to 1f, strip = true)
+        pages("c1", 1)
+        val requests = CopyOnWriteArrayList<ImageRequest>()
+        val success = app.image
+        app.image = { request ->
+            requests += request
+            success(request)
+        }
+        open("c1")
+        val width = app.node("reader-pages").fetchSemanticsNode().size.width
+        val request = requests.last { it.data.toString() == "${IMAGE}c1-1.png" }
+        assertEquals(Size(width, Dimension.Undefined), app.work { request.sizeResolver.size() })
+        // Coil's default would shrink a 1:15 page to 4096 pixels tall.
+        assertTrue(request.maxBitmapSize.height.pxOrElse { Int.MAX_VALUE } >= width * 15)
     }
 
     @Test
