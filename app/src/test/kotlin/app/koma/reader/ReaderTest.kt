@@ -197,6 +197,16 @@ class ReaderTest {
             it.url == "$LIBRARY/1" && it.method in listOf("POST", "PATCH")
         }
 
+    private suspend fun save(chapter: String, page: Int) {
+        val reader = app.container.reader
+        reader.savePosition(reader.begin(ref), reader.open(ref, "m/$chapter"), page)
+    }
+
+    private suspend fun position(chapter: String): Int? {
+        val reader = app.container.reader
+        return reader.position(reader.begin(ref), reader.open(ref, "m/$chapter"))
+    }
+
     private fun choose(mode: String) {
         app.node("reader-pages").performTouchInput { click(center) }
         app.has("reader-controls")
@@ -279,17 +289,10 @@ class ReaderTest {
 
     @Test
     fun `a stored position beyond the refreshed list is clamped to its final page`() {
-        fixture("c1" to 1f)
+        fixture("c1" to 1f, progress = 0.0)
         pages("c1", 3)
         app.launch()
-        app.work {
-            app.container.reader.savePosition(
-                app.container.reader.begin(ref),
-                2327480808438768017L,
-                "m/c1",
-                99,
-            )
-        }
+        app.work { save("c1", 99) }
         app.tap("manga-1")
         enter("c1")
         current(3, 3)
@@ -503,16 +506,7 @@ class ReaderTest {
         app.compose.runOnIdle { held.complete(Unit) }
         app.awaitIdle()
         assertEquals(1.0, app.work { fake.entry(title)!!.progress }!!, 0.0)
-        assertEquals(
-            0,
-            app.work {
-                app.container.reader.position(
-                    app.container.reader.begin(ref),
-                    2327480808438768017L,
-                    "m/c1",
-                )
-            },
-        )
+        assertEquals(null, app.work { position("c1") })
     }
 
     @Test
@@ -534,28 +528,12 @@ class ReaderTest {
         app.tap("account-sign-in")
         app.tap("tab-library")
         app.has("manga-1")
-        app.work {
-            app.container.reader.savePosition(
-                app.container.reader.begin(ref),
-                2327480808438768017L,
-                "m/c1",
-                0,
-            )
-        }
+        app.work { save("c1", 0) }
         app.compose.runOnIdle { held.complete(Unit) }
         app.awaitIdle()
         assertTrue(fake.calls.none { it.startsWith("updateEntry") || it.startsWith("addEntry") })
         assertEquals(0.0, app.work { app.container.library.effectiveProgress(ref).first() }, 0.0)
-        assertEquals(
-            0,
-            app.work {
-                app.container.reader.position(
-                    app.container.reader.begin(ref),
-                    2327480808438768017L,
-                    "m/c1",
-                )
-            },
-        )
+        assertEquals(0, app.work { position("c1") })
     }
 
     @Test
@@ -747,14 +725,11 @@ class ReaderTest {
 
     @Test
     fun `paging crosses the shown chapter order first forward and last backward`() {
-        fixture("c2" to 2f, "c1" to 1f)
+        fixture("c2" to 2f, "c1" to 1f, progress = 1.0)
         pages("c1", 2)
         pages("c2", 2)
         app.launch()
-        app.work {
-            val session = app.container.reader.begin(ref)
-            app.container.reader.savePosition(session, 2327480808438768017L, "m/c2", 1)
-        }
+        app.work { save("c2", 1) }
         app.tap("manga-1")
         enter("c1")
         next()
@@ -818,17 +793,31 @@ class ReaderTest {
     }
 
     @Test
-    fun `an unfinished chapter resumes on the page last visible`() {
-        fixture("c1" to 1f)
+    fun `the next chapter resumes on the page last visible, which its row shows`() {
+        fixture("c1" to 1f, progress = 0.0)
         pages("c1", 3)
         open("c1")
         next()
         current(2, 3)
         app.back()
+        app.node("chapter-m/c1").assert(hasText("Page 2"))
         enter("c1")
         current(2, 3)
         app.reload()
         current(2, 3)
+    }
+
+    @Test
+    fun `a read chapter left unfinished reopens on its first page`() {
+        fixture("c2" to 2f, "c1" to 1f, progress = 1.0)
+        pages("c1", 3)
+        open("c1")
+        next()
+        current(2, 3)
+        app.back()
+        app.node("chapter-m/c1").assert(!hasText("Page 2"))
+        enter("c1")
+        current(1, 3)
     }
 
     @Test

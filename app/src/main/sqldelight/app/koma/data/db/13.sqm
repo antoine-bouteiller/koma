@@ -1,0 +1,3 @@
+-- Positions were kept per chapter, without their title; they are dropped rather than guessed.
+DROP TABLE IF EXISTS reader_position;
+CREATE TABLE IF NOT EXISTS last_read (backend TEXT NOT NULL, media_id TEXT NOT NULL, read_at INTEGER NOT NULL, source INTEGER, chapter_url TEXT, page INTEGER, PRIMARY KEY (backend, media_id));

@@ -7,6 +7,7 @@ import app.koma.testing.TestSource
 import app.koma.testing.chapter
 import app.koma.testing.chapters
 import app.koma.testing.mangas
+import eu.kanade.tachiyomi.source.model.SChapter
 import java.io.IOException
 import java.time.Clock
 import java.time.Instant
@@ -53,6 +54,21 @@ class ReaderRepositoryTest {
             SourceRepository(store, emptyList(), clock),
         )
 
+    private val source = TestSource(key = 7L)
+
+    /** The chapters a title shows, newest first: each pair is a url and a number. */
+    private fun shown(vararg chapters: Pair<String, Float>): List<SChapter> =
+        chapters.map { (url, number) ->
+            SChapter.create().apply {
+                this.url = url
+                name = "Chapter $number"
+                chapter_number = number
+            }
+        }
+
+    private fun List<SChapter>.open(url: String, from: TestSource = source) =
+        ReaderChapter(from, first { it.url == url }, this)
+
     @Test
     fun `finishing follows a remote reopening instead of the stale cached completion`() = runTest {
         val ref = fake.add("1", "Title")
@@ -60,12 +76,13 @@ class ReaderRepositoryTest {
         library.sync()
         fake.file(ref, ListStatus.Reading, score = 2.5, progress = 3.0)
         val session = reader.begin(ref)
-        reader.savePosition(session, 7, "/c4", 2)
+        val c4 = shown("/c4" to 4f, "/c3" to 3f).open("/c4")
+        reader.savePosition(session, c4, 2)
         fake.calls.clear()
 
-        reader.finish(session, 7, "/c4", 4f)
+        reader.finish(session, c4)
 
-        assertNull(reader.position(session, 7, "/c4"))
+        assertNull(reader.position(session, c4))
         assertEquals(1, fake.calls.count { it == "entry(1)" })
         assertEquals(1, fake.calls.count { it == "updateEntry(1, Reading, progress=4.0)" })
         val remote = fake.entry(ref)!!
@@ -79,7 +96,7 @@ class ReaderRepositoryTest {
     }
 
     @Test
-    fun `finishing an unnumbered, covered or remotely completed chapter only forgets its position`() =
+    fun `finishing an unnumbered, covered or remotely completed chapter writes no progress`() =
         runTest {
             data class Case(val status: ListStatus?, val progress: Double?, val number: Float)
             val cases =
@@ -98,12 +115,7 @@ class ReaderRepositoryTest {
             fake.calls.clear()
             for ((index, case) in cases.withIndex()) {
                 val ref = MediaRef(BackendId.MangaBaka, "t$index")
-                val session = reader.begin(ref)
-                reader.savePosition(session, 7, "/c1", 2)
-                reader.savePosition(session, 7, "/c2", 1)
-                reader.finish(session, 7, "/c1", case.number)
-                assertNull(reader.position(session, 7, "/c1"))
-                assertEquals(1, reader.position(session, 7, "/c2"))
+                reader.finish(reader.begin(ref), shown("/c1" to case.number).open("/c1"))
                 assertNull(
                     store.read { readerQueries.outbox("MangaBaka", ref.id).executeAsOneOrNull() }
                 )
@@ -123,11 +135,12 @@ class ReaderRepositoryTest {
         runTest {
             val ref = fake.add("1", "Title")
             val session = reader.begin(ref)
-            reader.savePosition(session, 7, "/c1", 2)
+            val c1 = shown("/c1" to 10.1f).open("/c1")
+            reader.savePosition(session, c1, 2)
             val answer = fake.hold("entry")
-            val finishing = launch { reader.finish(session, 7, "/c1", 10.1f) }
+            val finishing = launch { reader.finish(session, c1) }
             runCurrent()
-            assertNull(reader.position(session, 7, "/c1"))
+            assertNull(reader.position(session, c1))
             assertEquals(10.1, library.effectiveProgress(ref).first(), 0.0)
             assertNull(library.entry(ref).first())
             answer.complete(Unit)
@@ -137,57 +150,105 @@ class ReaderRepositoryTest {
         }
 
     @Test
-    fun `a chapter keeps the page last shown, the first page included`() = runTest {
+    fun `the next chapter keeps the page last shown, the first page included`() = runTest {
         val session = reader.begin(ref)
-        assertNull(reader.position(session, 7, "/c1"))
+        val chapters = shown("/c2" to 2f, "/c1" to 1f)
+        val c1 = chapters.open("/c1")
+        assertNull(reader.position(session, c1))
 
-        reader.savePosition(session, 7, "/c1", 0)
-        assertEquals(0, reader.position(session, 7, "/c1"))
+        reader.savePosition(session, c1, 0)
+        assertEquals(0, reader.position(session, c1))
 
-        reader.savePosition(session, 7, "/c1", 2)
-        assertEquals(2, reader.position(session, 7, "/c1"))
-        assertNull(reader.position(session, 8, "/c1"))
-        assertNull(reader.position(session, 7, "/c2"))
+        reader.savePosition(session, c1, 2)
+        assertEquals(2, reader.position(session, c1))
+        assertNull(reader.position(session, chapters.open("/c1", TestSource(key = 8L))))
+        assertNull(reader.position(session, chapters.open("/c2")))
     }
 
     @Test
-    fun `clearing a position forgets that chapter only`() = runTest {
-        val session = reader.begin(ref)
-        reader.savePosition(session, 7, "/c1", 2)
-        reader.savePosition(session, 7, "/c2", 1)
+    fun `only the next chapter to read keeps a page, and a read one reopens at its start`() =
+        runTest {
+            val ref = fake.add("1", "Title")
+            fake.file(ref, ListStatus.Reading, progress = 1.0)
+            library.sync()
+            val session = reader.begin(ref)
+            val chapters = shown("/c3" to 3f, "/c2" to 2f, "/c1" to 1f, "/extra" to -1f)
 
-        reader.clearPosition(session, 7, "/c1")
-        reader.clearPosition(session, 7, "/c3")
+            reader.savePosition(session, chapters.open("/c1"), 2)
+            reader.savePosition(session, chapters.open("/extra"), 2)
+            reader.savePosition(session, chapters.open("/c3"), 2)
+            assertNull(reader.position(session, chapters.open("/c1")))
+            assertNull(reader.position(session, chapters.open("/extra")))
+            assertNull(reader.position(session, chapters.open("/c3")))
 
-        assertNull(reader.position(session, 7, "/c1"))
-        assertEquals(1, reader.position(session, 7, "/c2"))
-    }
+            reader.savePosition(session, chapters.open("/c2"), 1)
+            reader.finish(session, chapters.open("/c1"))
+            reader.finish(session, chapters.open("/extra"))
+            assertEquals(1, reader.position(session, chapters.open("/c2")))
+
+            fake.file(ref, ListStatus.Reading, progress = 2.0)
+            library.sync()
+            assertNull(reader.position(session, chapters.open("/c2")))
+        }
+
+    @Test
+    fun `reading the next chapter or finishing an unread one counts the title as read then`() =
+        runTest {
+            val titles = (1..5).map { fake.add("$it", "Title $it") }
+            titles.forEach { fake.file(it, ListStatus.Reading, progress = 1.0) }
+            library.sync()
+            store.write {
+                readEventQueries.upsert("MangaBaka", "e1", "1", 2_000, 0.0, 1.0)
+                readEventQueries.upsert("MangaBaka", "e2", "2", 500, 0.0, 1.0)
+            }
+            val chapters = shown("/c2" to 2f, "/c1" to 1f)
+            val later =
+                ReaderRepository(
+                    store,
+                    backend,
+                    media,
+                    Clock.fixed(Instant.ofEpochMilli(1_500), ZoneOffset.UTC),
+                    library,
+                    SourceRepository(store, emptyList(), clock),
+                )
+
+            reader.savePosition(reader.begin(titles[2]), chapters.open("/c2"), 0)
+            later.finish(later.begin(titles[3]), chapters.open("/c2"))
+            reader.savePosition(reader.begin(titles[4]), chapters.open("/c1"), 0)
+            reader.finish(reader.begin(titles[4]), chapters.open("/c1"))
+
+            assertEquals(
+                listOf("1", "4", "3", "2", "5"),
+                library.library.first().items.map { it.media.ref.id },
+            )
+        }
 
     @Test
     fun `a session from before a sign-out neither reads nor changes the next person's positions`() =
         runTest {
+            val c1 = shown("/c1" to 5f).open("/c1")
             val before = reader.begin(ref)
-            reader.savePosition(before, 7, "/c1", 2)
+            reader.savePosition(before, c1, 2)
             store.clearUserData()
             val after = reader.begin(ref)
-            reader.savePosition(after, 7, "/c1", 1)
+            reader.savePosition(after, c1, 1)
 
-            reader.savePosition(before, 7, "/c1", 5)
-            reader.clearPosition(before, 7, "/c1")
-            reader.finish(before, 7, "/c1", 5f)
+            reader.savePosition(before, c1, 4)
+            reader.finish(before, c1)
 
             assertEquals(emptyList<String>(), fake.calls)
             assertEquals(0.0, library.effectiveProgress(ref).first(), 0.0)
-            assertNull(reader.position(before, 7, "/c1"))
-            assertEquals(1, reader.position(after, 7, "/c1"))
+            assertNull(reader.position(before, c1))
+            assertEquals(1, reader.position(after, c1))
         }
 
     @Test
     fun `a page before the first is refused`() = runTest {
         val session = reader.begin(ref)
-        val refusal = runCatching { reader.savePosition(session, 7, "/c1", -1) }.exceptionOrNull()
+        val c1 = shown("/c1" to 1f).open("/c1")
+        val refusal = runCatching { reader.savePosition(session, c1, -1) }.exceptionOrNull()
         assertTrue(refusal is IllegalArgumentException)
-        assertNull(reader.position(session, 7, "/c1"))
+        assertNull(reader.position(session, c1))
     }
 
     @Test

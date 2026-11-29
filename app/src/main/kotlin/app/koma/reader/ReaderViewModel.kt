@@ -75,14 +75,9 @@ class ReaderViewModel(private val container: AppContainer, ref: MediaRef, chapte
                     val position =
                         if (pages.isEmpty()) 0
                         else
-                            (openingPage
-                                    ?: reader.position(
-                                        session,
-                                        chapter.source.id,
-                                        chapter.chapter.url,
-                                    )
-                                    ?: 0)
-                                .coerceIn(pages.indices)
+                            (openingPage ?: reader.position(session, chapter) ?: 0).coerceIn(
+                                pages.indices
+                            )
                     screen.value =
                         ReaderState(
                             chapter.chapter.url,
@@ -112,12 +107,7 @@ class ReaderViewModel(private val container: AppContainer, ref: MediaRef, chapte
         // flush.
         writes.launch {
             before?.join()
-            reader.finish(
-                session,
-                chapter.source.id,
-                chapter.chapter.url,
-                chapter.chapter.chapter_number,
-            )
+            reader.finish(session, chapter)
         }
     }
 
@@ -127,8 +117,7 @@ class ReaderViewModel(private val container: AppContainer, ref: MediaRef, chapte
         val before = positionTail
         positionTail = writes.launch {
             before?.join()
-            if (chapter !in finished)
-                reader.savePosition(session, chapter.source.id, chapter.chapter.url, page)
+            if (chapter !in finished) reader.savePosition(session, chapter, page)
         }
     }
 }

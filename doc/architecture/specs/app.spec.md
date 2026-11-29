@@ -220,7 +220,9 @@ class AccountRepository(store: Store, backend: Backend) {
 `AppContainer` builds one of each from the `Backend` it is given, and exposes no `Store`, SQL or
 `Backend` to features. Flows answer again after each store write. `Library.items` and
 `History.reads` leave out media the backend no longer answers. `Library.items` lists media with a
-stored read first, newest read first, then the others by their last update. `History.reads` holds
+stored read first, newest read first, then the others by their last update. A title's newest read
+is the newer of its newest `read_event` and its reader `last_read.read_at`
+(`doc/architecture/specs/reader.spec.md` `[KD-42]`). `History.reads` holds
 only events that raise progress. Grouping into shelves and hiding `Kind.Novel` are the library feature's pure
 functions. A sync or write started before a sign-out drops what it fetched (`Store.generation`).
 `setStatus` calls `addEntry` when the stored library lacks the media, else `updateEntry`, then

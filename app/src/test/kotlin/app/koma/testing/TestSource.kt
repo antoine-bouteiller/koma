@@ -1,10 +1,12 @@
 package app.koma.testing
 
+import app.koma.data.ReaderChapter
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.online.HttpSource
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
@@ -122,3 +124,14 @@ fun chapter(
     """{"url":"$url","name":"$name","number":$number,"scanlator":${scanlator?.let { "\"$it\"" } ?: "null"},"uploaded":$uploaded}"""
 
 fun chapters(vararg chapters: String) = chapters.joinToString(",", "[", "]")
+
+/** Chapter [url], numbered [number], opened from [source] as its title's only shown chapter. */
+fun readerChapter(url: String, number: Float, source: HttpSource = TestSource()): ReaderChapter {
+    val chapter =
+        SChapter.create().apply {
+            this.url = url
+            name = "Chapter $number"
+            chapter_number = number
+        }
+    return ReaderChapter(source, chapter, listOf(chapter))
+}

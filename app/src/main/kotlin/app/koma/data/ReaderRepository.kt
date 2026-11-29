@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import java.io.IOException
 import java.time.Clock
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
 
@@ -26,6 +27,9 @@ data class ReaderChapter(
     val shownChapters: List<SChapter>,
 )
 
+/** A chapter's url on its source, and the page, from 0, the user left it at. */
+data class SavedPage(val chapterUrl: String, val page: Int)
+
 class ReaderPage(val source: HttpSource, val chapterUrl: String, val index: Int, val page: Page) {
     val cacheKey =
         "source:${source.id}:" +
@@ -38,7 +42,10 @@ class ReaderPage(val source: HttpSource, val chapterUrl: String, val index: Int,
     override fun toString(): String = page.imageUrl ?: page.url
 }
 
-/** What the reader remembers: the page last shown of each chapter, and each title's mode. */
+/**
+ * What the reader remembers: when each title was last read, the page last shown of its next
+ * chapter, and its mode.
+ */
 class ReaderRepository(
     private val store: Store,
     private val backend: Backend,
@@ -68,32 +75,74 @@ class ReaderRepository(
 
     fun begin(ref: MediaRef): ReaderSession = ReaderSession(ref, store.generation)
 
-    /** The saved page, from 0, unless this session ended. */
-    fun position(session: ReaderSession, source: Long, chapterUrl: String): Int? =
+    /**
+     * The saved page, from 0, of [chapter] while it is its title's next chapter to read, unless
+     * this session ended.
+     */
+    fun position(session: ReaderSession, chapter: ReaderChapter): Int? =
         if (session.generation != store.generation) null
         else
             store.read {
-                readerQueries.position(source, chapterUrl).executeAsOneOrNull()?.toInt()
+                val target = canonical(session.ref)
+                val saved =
+                    readerQueries.position(target.backend.name, target.id).executeAsOneOrNull()
+                saved?.page?.toInt()?.takeIf {
+                    saved.source == chapter.source.id &&
+                        saved.chapter_url == chapter.chapter.url &&
+                        isNext(target, chapter)
+                }
             }
 
-    /** Keeps [page], from 0, unless [session]'s person signed out since. */
-    suspend fun savePosition(session: ReaderSession, source: Long, chapterUrl: String, page: Int) {
+    /** The page, from 0, saved on a chapter of [ref]'s bound source manga. */
+    fun savedPage(ref: MediaRef): Flow<SavedPage?> =
+        store.watch({
+            listOf(
+                readerQueries.boundPosition(ref.backend.name, ref.id),
+                mediaReplacementQueries.survivor(ref.backend.name, ref.id),
+            )
+        }) {
+            val target = canonical(ref)
+            val row =
+                readerQueries.boundPosition(target.backend.name, target.id).executeAsOneOrNull()
+            row?.chapter_url?.let { url -> row.page?.let { SavedPage(url, it.toInt()) } }
+        }
+
+    /**
+     * Keeps [page], from 0, while [chapter] is its title's next chapter to read, and counts the
+     * title as read now; unless [session]'s person signed out since. Any other chapter keeps none.
+     */
+    suspend fun savePosition(session: ReaderSession, chapter: ReaderChapter, page: Int) {
         require(page >= 0) { "Page $page is before the first." }
         store.write(session.generation) {
-            readerQueries.putPosition(source, chapterUrl, page.toLong())
+            val target = canonical(session.ref)
+            if (!isNext(target, chapter)) return@write
+            readerQueries.putPosition(
+                target.backend.name,
+                target.id,
+                clock.millis(),
+                chapter.source.id,
+                chapter.chapter.url,
+                page.toLong(),
+            )
         }
     }
 
-    /** Forgets [chapterUrl]'s page, unless [session]'s person signed out since. */
-    suspend fun clearPosition(session: ReaderSession, source: Long, chapterUrl: String) {
-        store.write(session.generation) { readerQueries.clearPosition(source, chapterUrl) }
-    }
-
-    suspend fun finish(session: ReaderSession, source: Long, chapterUrl: String, number: Float) {
-        clearPosition(session, source, chapterUrl)
-        val progress = chapterNumber(number) ?: return
+    /**
+     * Queues [chapter]'s number as progress. Finishing an unread chapter counts the title as read
+     * now and forgets its saved page.
+     */
+    suspend fun finish(session: ReaderSession, chapter: ReaderChapter) {
+        val progress = chapterNumber(chapter.chapter.chapter_number) ?: return
+        store.write(session.generation) {
+            val target = canonical(session.ref)
+            if (progress > storedProgress(target))
+                readerQueries.putRead(target.backend.name, target.id, clock.millis())
+        }
         library.queueProgress(session.ref, progress, session.generation)
     }
+
+    private fun KomaDatabase.isNext(target: MediaRef, chapter: ReaderChapter): Boolean =
+        nextChapter(chapter.shownChapters, storedProgress(target))?.url == chapter.chapter.url
 
     /** The saved mode, else the backend's layout and direction. */
     suspend fun mode(ref: MediaRef): ReadingMode {

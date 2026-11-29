@@ -8,6 +8,7 @@ import androidx.test.runner.lifecycle.Stage
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.koma.testing.AppHarness
 import app.koma.testing.FakeBackend
+import app.koma.testing.readerChapter
 import java.io.IOException
 import java.time.Clock
 import java.time.Instant
@@ -568,7 +569,9 @@ class ProgressLifecycleTest {
             backend.entryFailure = IOException("Offline")
             app.compose.runOnIdle {
                 val session = app.container.reader.begin(ref)
-                MainScope().launch { app.container.reader.finish(session, 77, "/$number", number) }
+                MainScope().launch {
+                    app.container.reader.finish(session, readerChapter("/$number", number))
+                }
             }
             app.awaitIdle()
             assertEquals(1, fake.calls.count { it.startsWith("updateEntry(") })
@@ -581,7 +584,9 @@ class ProgressLifecycleTest {
         backend.entryFailure = IOException("Offline")
         app.compose.runOnIdle {
             val session = app.container.reader.begin(ref)
-            MainScope().launch { app.container.reader.finish(session, 77, "/4.7", 4.7f) }
+            MainScope().launch {
+                app.container.reader.finish(session, readerChapter("/4.7", 4.7f))
+            }
         }
         app.awaitIdle()
         assertEquals(0, fake.calls.count { it.startsWith("updateEntry(") })

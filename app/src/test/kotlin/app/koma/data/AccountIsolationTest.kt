@@ -9,6 +9,7 @@ import app.koma.testing.MemorySecretStore
 import app.koma.testing.SERIES
 import app.koma.testing.batch
 import app.koma.testing.fullSeries
+import app.koma.testing.readerChapter
 import app.koma.testing.series
 import java.time.Clock
 import java.time.Instant
@@ -82,8 +83,9 @@ class AccountIsolationTest {
                 )
             val account = AccountRepository(store, backend)
             val ref = MediaRef(BackendId.MangaBaka, "1")
+            val chapter = readerChapter("/chapter", 5f)
             val previous = reader.begin(ref)
-            reader.savePosition(previous, 7, "/chapter", 2)
+            reader.savePosition(previous, chapter, 2)
             network.fail("$LIBRARY/1")
             library.queueProgress(ref, 4.5, store.generation)
             network.answer("$LIBRARY/1", 401, "{}")
@@ -120,12 +122,12 @@ class AccountIsolationTest {
                 emptyList<String>(),
                 writes.map { "${it.method}:${it.headers["Authorization"]}" },
             )
-            assertNull(reader.position(reader.begin(ref), 7, "/chapter"))
+            assertNull(reader.position(reader.begin(ref), chapter))
             signInReply.complete(Unit)
             assertTrue(signingIn.await().ok)
             val current = reader.begin(ref)
-            reader.savePosition(current, 7, "/chapter", 1)
-            reader.savePosition(previous, 7, "/chapter", 2)
-            assertEquals(1, reader.position(current, 7, "/chapter"))
+            reader.savePosition(current, chapter, 1)
+            reader.savePosition(previous, chapter, 2)
+            assertEquals(1, reader.position(current, chapter))
         }
 }

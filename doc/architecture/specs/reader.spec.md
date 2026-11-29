@@ -23,7 +23,7 @@ related:
 ## Why
 
 A bound title lists its source's chapters, and the reader shows their pages. Reading flows from one
-chapter into the next, and an unfinished chapter reopens where the user left it. Reading a chapter
+chapter into the next, and the next chapter to read reopens where the user left it. Reading a chapter
 updates the backend without a manual step, and the chapter list shows as read what the backend's
 progress covers.
 
@@ -45,7 +45,9 @@ progress covers.
 | `[KD-16.1]` Reader | Three modes: a vertical long strip, paged left to right, and paged right to left. The strip is a `LazyColumn`. Paged modes are a `HorizontalPager`, with `reverseLayout` for right to left. The reader opens at `[CT-9.2]`'s mode, and the user can change it per title. | The series type alone misplaces titles: The Breaker is manhwa but paged. Both layouts virtualize, and the pager snaps one page at a time. |
 | `[KD-26]` Collections endpoint | Reading direction comes from MangaBaka's beta `v1` series collections. A failed collections read falls back to `[CT-9.2]`'s kind default. | No stable endpoint gives it. |
 | `[KD-38]` Opening and navigation | Tapping a chapter row on the title screen pushes `Route.Reader(ref, chapterUrl)` on the current tab's stack. The reader opens the chapter at its stored position (`[CT-14]`), else at its first page. Reading order runs up the title screen's shown list, from its last row to its first. Paging past a chapter's last page opens the next chapter at its first page. Paging back past its first page opens the previous chapter at its last page. After the first row's chapter, a note says no chapter follows. The reader fills the screen on a black backdrop: the header and the tabs leave while it shows, and the system bars hide until a swipe from an edge. A tap in the middle of the page toggles a bar at the top with a back button, the title's and the chapter's names, and the mode menu, and the system bars with it. With it comes a page slider along the reading axis: down the right edge of a strip, else along the bottom, its first page at the right when paged right to left. Dragging it scrolls to the page under the thumb. Buttons at its ends open the previous and next chapters where the user left them. Two fingers zoom up to 4×: a page alone, reset once another page shows, or the whole strip. Zoomed, one finger pans a page, and a swipe that starts at the page's edge turns it. A zoomed strip pans sideways. | Mihon's model: reading runs through a title without returning to its list. Sources list chapters newest first (`doc/architecture/specs/sources/atsumaru.spec.md`). The shown list already leaves out hidden scanlators and outdated part chapters (`doc/architecture/specs/sources/sources.spec.md` `[KD-36]`). |
-| `[KD-39]` Resume | An unfinished chapter reopens at the page last shown. Finishing a chapter forgets its position. | Leaving mid-chapter keeps the place, and a reread starts over. |
+| ~~`[KD-39]` Resume~~ | ~~An unfinished chapter reopens at the page last shown. Finishing a chapter forgets its position.~~ | ~~Leaving mid-chapter keeps the place, and a reread starts over.~~ |
+| `[KD-39.1]` Resume | Only a title's next chapter to read keeps the page last shown: the first chapter, in reading order, whose number `effectiveProgress` (`[CT-5.1]`) does not cover. A chapter without a number is never next. Any other chapter opens at its first page, a read chapter included, even if it kept a page before progress covered it. Finishing an unread chapter forgets the page. The title screen shows the page on that chapter's row as "Page N", counted from 1. | Leaving mid-chapter keeps the place, and a reread starts over. One place per title is all the title screen and the library need. |
+| `[KD-42]` Reading activity | Showing a page of the next chapter to read, or finishing an unread chapter, stamps the title's `last_read.read_at`. A shelf sorts each title by the newer of that stamp and its newest stored read (`doc/architecture/specs/app.spec.md` `[CT-10.5]`). History still lists only the backend's reads. | Mihon's model: the title being read comes first in the library. The backend records a read only when progress rises, and the history feed reaches the app later still. |
 | `[KD-40]` Load failures | A chapter whose page list fails to load shows an error with Retry in place of its pages. A page whose image fails shows Retry in its place. | A page never shown must not finish a chapter (`[CT-6.1]`). |
 
 ## Outcome
@@ -58,8 +60,13 @@ progress covers.
   can override the mode per title. — demonstrated by `[VC-11]`
 - `[SO-12]` The reader shows a chapter's pages through its source's own client.
   — demonstrated by `[VC-3]`, `[VC-32]`
-- `[SO-21]` Tapping a chapter opens it where the user left it, and reading past its last page
-  continues into the next chapter. — demonstrated by `[VC-29]`, `[VC-30]`
+- ~~`[SO-21]` Tapping a chapter opens it where the user left it, and reading past its last page
+  continues into the next chapter.~~
+- `[SO-21.1]` Tapping the next chapter to read opens it where the user left it, and its row says
+  which page that is. Any other chapter opens at its first page. Reading past a chapter's last page
+  continues into the next chapter. — demonstrated by `[VC-29.1]`, `[VC-30]`
+- `[SO-22]` Starting the next chapter to read moves its title to the top of its library shelf,
+  before the backend records a read. — demonstrated by `[VC-33]`
 
 ## Contracts
 
@@ -99,9 +106,10 @@ create table progress_outbox (
   progress real not null, queued_at integer not null,
   primary key (backend, media_id)
 );
-create table reader_position (
-  source integer not null, chapter_url text not null, page integer not null,
-  primary key (source, chapter_url)
+create table last_read (
+  backend text not null, media_id text not null, read_at integer not null,
+  source integer, chapter_url text, page integer,
+  primary key (backend, media_id)
 );
 create table reading_mode (
   backend text not null, media_id text not null, mode text not null,
@@ -111,13 +119,16 @@ create table reading_mode (
 
 The tables extend `doc/architecture/specs/app.spec.md` `[CT-4.5]` through the next additive
 migration, and their queries live in `Reader.sq`. `mode` holds a `ReadingMode` name, and `source`
-is Mihon's `Source.id`. The store holds no read flags (`[KD-13]`). `reader_position.page` counts
-from 0. Showing a page writes it, and finishing the chapter deletes the row. `Store.clearUserData`
-clears `progress_outbox` and `reader_position`. `AccountRepository.signIn` clears user data before
-starting authentication, so new credentials never receive the previous account's queue.
-`reading_mode` is kept across sign-outs, like `excluded_scanlator`. `progress_outbox` and
-`reading_mode` join the merged-series id rewrite in `doc/architecture/specs/app.spec.md`. Old
-cached directions are discarded rather than reused as survivor metadata. The same migration
+is Mihon's `Source.id`. The store holds no read flags (`[KD-13]`). `last_read` holds one row per
+title: `read_at` (epoch ms, `[KD-42]`), and the page, from 0, of its next chapter to read
+(`[KD-39.1]`). `source`, `chapter_url` and `page` are all null or all set. Showing a page of the
+next chapter writes the whole row. Finishing an unread chapter writes `read_at` alone. A later
+migration drops the former per-chapter `reader_position` table, whose rows name no title.
+`Store.clearUserData` clears `progress_outbox` and `last_read`. `AccountRepository.signIn` clears
+user data before starting authentication, so new credentials never receive the previous account's
+queue. `reading_mode` is kept across sign-outs, like `excluded_scanlator`. `progress_outbox`,
+`reading_mode` and `last_read` join the merged-series id rewrite in
+`doc/architecture/specs/app.spec.md`. Old cached directions are discarded rather than reused as survivor metadata. The same migration
 invalidates every stored `media_details.details` but keeps its cover sample. The next opening
 fetches details carrying `[CT-12]`'s `longStrip` and `chapters`.
 
@@ -216,19 +227,27 @@ Tests run on the JVM under Robolectric. They stub MangaBaka's API and Atsumaru's
   paged right to left. After the user switches B to long strip, B reopens as a long strip. When the
   collections endpoint answers 500 on C's first opening with no cached direction, C opens paged
   left to right. — demonstrates `[SO-7]`
-- `[VC-29]` Given a chapter of three stubbed pages, when the user leaves it on its second page and
+- ~~`[VC-29]` Given a chapter of three stubbed pages, when the user leaves it on its second page and
   reopens it, then it opens on its second page. After its last page has been shown, it reopens on
-  its first page. — demonstrates `[SO-21]`
+  its first page.~~
+- `[VC-29.1]` Given progress 0 and chapter 1 of three stubbed pages, when the user leaves it on its
+  second page, then its row says "Page 2" and it reopens on its second page. After its last page
+  has been shown, it reopens on its first page. Given progress 1 instead, chapter 1 left on its
+  second page shows no page and reopens on its first page. — demonstrates `[SO-21.1]`
 - `[VC-30]` Given stubbed chapters 2 and 1, listed newest first, of two pages each, when chapter 1
   opens and the user pages past its last page, then chapter 2's first image loads from its stub
   URL. Paging back past chapter 2's first page shows chapter 1's last page. — demonstrates
-  `[SO-21]`
+  `[SO-21.1]`
 - `[VC-31]` Given an entry `completed` at progress 3, when chapter 4's last page is shown, then the
   stub receives no write, then or on the next launch. Given a queued write and the stub offline,
   when the user signs out and back in, then the stub receives no write. — demonstrates `[SO-4]`
 - `[VC-32]` Given a page list stub answering 500, when the chapter opens, then the reader shows
   Retry, and Retry after the stub recovers shows the pages. Given a chapter whose last image fails,
   when the user reaches it, then the stub receives no progress write. — demonstrates `[SO-12]`
+- `[VC-33]` Given titles at progress 1, one with a stored read at 2 s and one at 0.5 s, when at
+  1 s a third shows a page of chapter 2 and at 1.5 s a fourth finishes chapter 2, then the shelf
+  lists them 2 s, 1.5 s, 1 s, 0.5 s. A fifth that shows a page of the read chapter 1, then
+  finishes it, stays after every title with a read. — demonstrates `[SO-22]`
 
 ## Caveats
 

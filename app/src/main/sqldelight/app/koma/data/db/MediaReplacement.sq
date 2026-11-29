@@ -55,5 +55,11 @@ UPDATE OR IGNORE reading_mode SET media_id = :survivor WHERE backend = :backend 
 deleteMode:
 DELETE FROM reading_mode WHERE backend = ? AND media_id = ?;
 
+replaceLastRead:
+UPDATE OR IGNORE last_read SET media_id = :survivor WHERE backend = :backend AND media_id = :old;
+
+deleteLastRead:
+DELETE FROM last_read WHERE backend = ? AND media_id = ?;
+
 deleteCache:
 DELETE FROM cache WHERE key = ?;

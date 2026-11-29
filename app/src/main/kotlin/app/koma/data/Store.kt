@@ -36,8 +36,8 @@ class Store(private val db: KomaDatabase, private val context: CoroutineContext)
     fun meta(key: String): String? = db.metaQueries.value(key).executeAsOneOrNull()
 
     /**
-     * Forgets the signed-in person's library, history, found chapters, queued progress and chapter
-     * positions.
+     * Forgets the signed-in person's library, history, found chapters, queued progress, and last
+     * reads with their chapter positions.
      */
     suspend fun clearUserData() = write {
         generation++

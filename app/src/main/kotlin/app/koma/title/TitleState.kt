@@ -8,6 +8,7 @@ import app.koma.data.ListStatus
 import app.koma.data.Media
 import app.koma.data.MediaDetails
 import app.koma.data.Publication
+import app.koma.data.SavedPage
 import app.koma.data.Tag
 import app.koma.data.chapterNumber
 import app.koma.data.isChapterRead
@@ -104,6 +105,8 @@ data class ChapterRow(
     val uploaded: Long = 0,
     /** [uploaded]'s day, as [formatRecentDay] says it; null when unknown. */
     val date: String? = null,
+    /** The page, from 0, the user left it at; null unless it is the next chapter to read. */
+    val page: Int? = null,
 )
 
 /** A source manga the title can be bound to. */
@@ -130,6 +133,19 @@ fun readChapters(chapters: Chapters?, progress: Double?): Chapters? =
                     row.copy(read = isChapterRead(row.number, progress))
                 }
         )
+
+/**
+ * [chapters] with [saved]'s page on its chapter while that is the next to read: the first unread
+ * numbered row from the bottom, as `nextChapter` picks it in the reader.
+ */
+fun resumedChapters(chapters: Chapters?, saved: SavedPage?): Chapters? {
+    if (chapters !is Chapters.Bound || saved == null) return chapters
+    val next = chapters.chapters.lastOrNull { it.number != null && !it.read } ?: return chapters
+    if (next.key != saved.chapterUrl) return chapters
+    return chapters.copy(
+        chapters = chapters.chapters.map { if (it === next) it.copy(page = saved.page) else it }
+    )
+}
 
 /** [chapters] with each chapter's upload day as of [now]. */
 fun datedChapters(chapters: Chapters?, now: Instant, zone: ZoneId, locale: Locale): Chapters? =

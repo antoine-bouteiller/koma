@@ -31,6 +31,8 @@ internal fun KomaDatabase.replaceMedia(from: MediaRef, to: MediaRef) {
         deleteOutbox(backend, old.id)
         replaceMode(survivor.id, backend, old.id)
         deleteMode(backend, old.id)
+        replaceLastRead(survivor.id, backend, old.id)
+        deleteLastRead(backend, old.id)
         deleteCache(directionKey(old))
         redirectAncestors(survivor.id, backend, old.id)
         redirect(backend, old.id, survivor.id)

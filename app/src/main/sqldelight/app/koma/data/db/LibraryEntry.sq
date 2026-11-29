@@ -1,10 +1,13 @@
 CREATE TABLE IF NOT EXISTS library_entry (backend TEXT NOT NULL, media_id TEXT NOT NULL, status TEXT NOT NULL, progress REAL, updated_at INTEGER NOT NULL, score REAL, PRIMARY KEY (backend, media_id));
 
--- The read condition must match isRead in HistoryRepository.kt. Titles never read sort last: DESC puts NULL last.
+-- Newest read first, the backend's or the reader's. The read condition must match isRead in HistoryRepository.kt. Titles never read sort last, as -1.
 shelved:
 SELECT e.status, e.updated_at, m.* FROM library_entry e JOIN media m ON m.backend = e.backend AND m.id = e.media_id
 WHERE e.backend = ? AND m.title != ''
-ORDER BY (SELECT max(r.at) FROM read_event r WHERE r.backend = e.backend AND r.media_id = e.media_id AND r.to_chapter > coalesce(r.from_chapter, 0)) DESC,
+ORDER BY max(
+    coalesce((SELECT max(r.at) FROM read_event r WHERE r.backend = e.backend AND r.media_id = e.media_id AND r.to_chapter > coalesce(r.from_chapter, 0)), -1),
+    coalesce((SELECT l.read_at FROM last_read l WHERE l.backend = e.backend AND l.media_id = e.media_id), -1)
+  ) DESC,
   e.updated_at DESC, m.id;
 
 ids:

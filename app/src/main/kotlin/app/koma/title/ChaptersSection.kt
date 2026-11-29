@@ -96,7 +96,11 @@ fun LazyListScope.chapters(chapters: Chapters, model: TitleViewModel, onRead: (S
             items(chapters.chapters, key = { "chapter-${it.key}" }) { chapter ->
                 Line(
                     chapter.name,
-                    listOfNotNull(chapter.date, chapter.scanlator?.ifEmpty { null })
+                    listOfNotNull(
+                            chapter.date,
+                            chapter.page?.let { "Page ${it + 1}" },
+                            chapter.scanlator?.ifEmpty { null },
+                        )
                         .joinToString(" • "),
                     Modifier.clickable(role = Role.Button) { onRead(chapter.key) }
                         .testTag("chapter-${chapter.key}"),

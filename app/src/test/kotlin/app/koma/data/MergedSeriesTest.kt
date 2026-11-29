@@ -300,10 +300,19 @@ class MergedSeriesTest {
                     excludedScanlatorQueries.hide("MangaBaka", old.id, "Old group")
                     readerQueries.putOutbox("MangaBaka", old.id, 12.5, 100)
                     readerQueries.putMode("MangaBaka", old.id, "LongStrip")
+                    readerQueries.putPosition("MangaBaka", old.id, 100, 1, "/old/c1", 3)
                     cacheQueries.put(directionKey(old), "\"Rtl\"", 100)
                     if (conflict) {
                         readerQueries.putOutbox("MangaBaka", survivor.id, 7.5, 50)
                         readerQueries.putMode("MangaBaka", survivor.id, "PagedLtr")
+                        readerQueries.putPosition(
+                            "MangaBaka",
+                            survivor.id,
+                            50,
+                            2,
+                            "/survivor/c1",
+                            1,
+                        )
                         cacheQueries.put(directionKey(survivor), "null", 50)
                         bindingQueries.put(
                             "MangaBaka",
@@ -383,6 +392,11 @@ class MergedSeriesTest {
                     assertEquals(
                         if (conflict) "PagedLtr" else "LongStrip",
                         readerQueries.mode("MangaBaka", survivor.id).executeAsOne(),
+                    )
+                    assertNull(readerQueries.position("MangaBaka", old.id).executeAsOneOrNull())
+                    assertEquals(
+                        if (conflict) "/survivor/c1" else "/old/c1",
+                        readerQueries.position("MangaBaka", survivor.id).executeAsOne().chapter_url,
                     )
                     assertNull(cacheQueries.one(directionKey(old)).executeAsOneOrNull())
                     assertEquals(

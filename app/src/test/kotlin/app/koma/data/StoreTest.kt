@@ -48,14 +48,14 @@ class StoreTest {
         runTest {
             store.write {
                 readerQueries.putOutbox("MangaBaka", "1", 4.5, 9)
-                readerQueries.putPosition(7, "/c1", 2)
+                readerQueries.putPosition("MangaBaka", "1", 9, 7, "/c1", 2)
                 readerQueries.putMode("MangaBaka", "1", "LongStrip")
                 cacheQueries.put("k", "null", 9)
             }
             store.clearUserData()
             store.read {
                 assertNull(readerQueries.outbox("MangaBaka", "1").executeAsOneOrNull())
-                assertNull(readerQueries.position(7, "/c1").executeAsOneOrNull())
+                assertNull(readerQueries.position("MangaBaka", "1").executeAsOneOrNull())
                 assertEquals(
                     "LongStrip",
                     readerQueries.mode("MangaBaka", "1").executeAsOneOrNull(),
@@ -141,7 +141,7 @@ class StoreTest {
     @Test
     fun `the reader migration keeps the library and cover samples, empties stored details and adds its tables`() {
         val driver = twelve()
-        KomaDatabase.Schema.migrate(driver, 12, 13)
+        KomaDatabase.Schema.migrate(driver, 12, 14)
 
         val db = KomaDatabase(driver)
         assertEquals("Berserk", db.mediaQueries.one("MangaBaka", "1").executeAsOne().title)
@@ -153,9 +153,9 @@ class StoreTest {
         db.readerQueries.putOutbox("MangaBaka", "1", 4.0, 9)
         db.readerQueries.putOutbox("MangaBaka", "1", 4.5, 10)
         assertEquals(4.5, db.readerQueries.outbox("MangaBaka", "1").executeAsOne(), 0.0)
-        db.readerQueries.putPosition(7, "/c1", 0)
-        db.readerQueries.putPosition(7, "/c1", 2)
-        assertEquals(2L, db.readerQueries.position(7, "/c1").executeAsOne())
+        db.readerQueries.putPosition("MangaBaka", "1", 9, 7, "/c1", 0)
+        db.readerQueries.putPosition("MangaBaka", "1", 10, 7, "/c1", 2)
+        assertEquals(2L, db.readerQueries.position("MangaBaka", "1").executeAsOne().page)
         db.readerQueries.putMode("MangaBaka", "1", "LongStrip")
         db.readerQueries.putMode("MangaBaka", "1", "PagedRtl")
         assertEquals("PagedRtl", db.readerQueries.mode("MangaBaka", "1").executeAsOne())
@@ -183,7 +183,7 @@ class StoreTest {
     private fun twelve(details: String = "{}"): AndroidSqliteDriver {
         val driver =
             AndroidSqliteDriver(KomaDatabase.Schema, RuntimeEnvironment.getApplication(), null)
-        listOf("progress_outbox", "reader_position", "reading_mode", "cache").forEach {
+        listOf("progress_outbox", "reader_position", "last_read", "reading_mode", "cache").forEach {
             driver.execute(null, "DROP TABLE IF EXISTS $it", 0)
         }
         listOf(

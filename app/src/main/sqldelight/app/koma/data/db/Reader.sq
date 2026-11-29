@@ -1,7 +1,7 @@
 -- Private data, dropped at sign-out: progress the backend has not received yet.
 CREATE TABLE IF NOT EXISTS progress_outbox (backend TEXT NOT NULL, media_id TEXT NOT NULL, progress REAL NOT NULL, queued_at INTEGER NOT NULL, PRIMARY KEY (backend, media_id));
--- Private data, dropped at sign-out: the page last shown of each unfinished chapter, from 0. The source is Mihon's Source.id.
-CREATE TABLE IF NOT EXISTS reader_position (source INTEGER NOT NULL, chapter_url TEXT NOT NULL, page INTEGER NOT NULL, PRIMARY KEY (source, chapter_url));
+-- Private data, dropped at sign-out: when each title was last read (epoch ms), and the page last shown, from 0, of its next chapter to read while unfinished. The source is Mihon's Source.id; source, chapter_url and page are all null or all set.
+CREATE TABLE IF NOT EXISTS last_read (backend TEXT NOT NULL, media_id TEXT NOT NULL, read_at INTEGER NOT NULL, source INTEGER, chapter_url TEXT, page INTEGER, PRIMARY KEY (backend, media_id));
 -- Public data, kept across sign-outs: the ReadingMode name the user chose for a media.
 CREATE TABLE IF NOT EXISTS reading_mode (backend TEXT NOT NULL, media_id TEXT NOT NULL, mode TEXT NOT NULL, PRIMARY KEY (backend, media_id));
 
@@ -21,16 +21,22 @@ clearOutbox:
 DELETE FROM progress_outbox;
 
 position:
-SELECT page FROM reader_position WHERE source = ? AND chapter_url = ?;
+SELECT source, chapter_url, page FROM last_read WHERE backend = ? AND media_id = ? AND page IS NOT NULL;
+
+-- The position the title screen shows: only on the bound source manga's chapters.
+boundPosition:
+SELECT r.chapter_url, r.page FROM last_read r
+JOIN binding b ON b.backend = r.backend AND b.media_id = r.media_id AND b.source = r.source
+WHERE r.backend = ? AND r.media_id = ? AND r.page IS NOT NULL;
 
 putPosition:
-INSERT OR REPLACE INTO reader_position (source, chapter_url, page) VALUES (?, ?, ?);
+INSERT OR REPLACE INTO last_read (backend, media_id, read_at, source, chapter_url, page) VALUES (?, ?, ?, ?, ?, ?);
 
-clearPosition:
-DELETE FROM reader_position WHERE source = ? AND chapter_url = ?;
+putRead:
+INSERT OR REPLACE INTO last_read (backend, media_id, read_at) VALUES (?, ?, ?);
 
 clearPositions:
-DELETE FROM reader_position;
+DELETE FROM last_read;
 
 mode:
 SELECT mode FROM reading_mode WHERE backend = ? AND media_id = ?;

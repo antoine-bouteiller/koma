@@ -21,6 +21,22 @@ fun isChapterRead(number: Double?, progress: Double?): Boolean =
     number != null && number <= (progress ?: 0.0)
 
 /**
+ * The first of [shown], in reading order, that [progress] leaves unread; chapters without a number
+ * are skipped. Reading order runs up the list.
+ */
+fun nextChapter(shown: List<SChapter>, progress: Double): SChapter? = shown.lastOrNull { chapter ->
+    chapterNumber(chapter.chapter_number)?.let { it > progress } == true
+}
+
+/** [target]'s stored progress, or its queued progress when higher. */
+internal fun KomaDatabase.storedProgress(target: MediaRef): Double =
+    maxOf(
+        libraryEntryQueries.entry(target.backend.name, target.id).executeAsOneOrNull()?.progress
+            ?: 0.0,
+        readerQueries.outbox(target.backend.name, target.id).executeAsOneOrNull() ?: 0.0,
+    )
+
+/**
  * [chapters] without each part chapter, as 126.1, that a later whole chapter outdates: sources
  * often list a hiatus notice as one. Keep in sync with the queries of `Chapter.sq`.
  */
@@ -195,14 +211,7 @@ class LibraryRepository(
                 mediaReplacementQueries.survivor(ref.backend.name, ref.id),
             )
         }) {
-            val target = canonical(ref)
-            maxOf(
-                libraryEntryQueries
-                    .entry(target.backend.name, target.id)
-                    .executeAsOneOrNull()
-                    ?.progress ?: 0.0,
-                readerQueries.outbox(target.backend.name, target.id).executeAsOneOrNull() ?: 0.0,
-            )
+            storedProgress(canonical(ref))
         }
 
     suspend fun queueProgress(ref: MediaRef, progress: Double, generation: Int) {
