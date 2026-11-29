@@ -299,7 +299,9 @@ class LibraryRepository(
             return
         }
         if (progress != null && status == null) {
-            val total = media.loadDetails(ref).chapters
+            val details = media.loadDetails(ref)
+            // A running series' total is only its latest chapter so far.
+            val total = details.chapters.takeIf { details.publication == Publication.Completed }
             status =
                 when (remote?.status) {
                     ListStatus.Rereading -> ListStatus.Rereading

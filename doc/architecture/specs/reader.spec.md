@@ -43,7 +43,7 @@ progress covers.
 | ~~`[KD-10]` Merged series~~ | ~~A series answering `state: merged` has its id replaced by `merged_with` in every local row that stores it~~ | ~~MangaBaka merges duplicate series; an old id stops receiving updates.~~ |
 | `[KD-13]` Read state | Derived, never stored: see `[CT-5.2]` | `[PI-3]`. A stored flag would contradict the backend after an edit on mangabaka.org. |
 | ~~`[KD-14]` Progress writes~~ | ~~Queued in a SQLite outbox that `LibraryRepository` owns, coalesced per media to the max, flushed right after each queueing and on every launch or foreground. Sign-out drops the queue.~~ | ~~Reading must not block on the network. Queued progress belongs to the account that read it, so the next account never receives it.~~ |
-| `[KD-14.1]` Backend writes | Progress, status and rating changes are queued in `pending_write`, one row per title, which `LibraryRepository` owns (`[CT-14.1]`). One flusher behind one mutex runs in-process right after each queueing and on every resume. Each queueing also enqueues `OutboxWorker`, unique WorkManager work with a `CONNECTED` network constraint and exponential backoff, which runs the same flusher. A write the backend refuses is dropped and the stored entry is read again; any other `IOException` keeps the row (`[CT-6.2]`). Sign-out drops the queue, after warning (`doc/architecture/specs/app.spec.md` `[KD-42]`). | Reading must not block on the network, and an offline write must reach the backend after the process died: the in-process run gives the online case its immediate answer, WorkManager waits for a network without the app polling. Retrying a refused write never succeeds and would leave the title pending forever. Queued writes belong to the account that made them, so the next account never receives them. |
+| `[KD-14.1]` Backend writes | Progress, status and rating changes are queued in `pending_write`, one row per title, which `LibraryRepository` owns (`[CT-14.1]`). One flusher behind one mutex runs in-process right after each queueing and on every resume. Each queueing also enqueues `OutboxWorker`, unique WorkManager work with a `CONNECTED` network constraint and exponential backoff, which runs the same flusher. A write the backend refuses is dropped and the stored entry is read again; any other `IOException` keeps the row (`[CT-6.3]`). Sign-out drops the queue, after warning (`doc/architecture/specs/app.spec.md` `[KD-42]`). | Reading must not block on the network, and an offline write must reach the backend after the process died: the in-process run gives the online case its immediate answer, WorkManager waits for a network without the app polling. Retrying a refused write never succeeds and would leave the title pending forever. Queued writes belong to the account that made them, so the next account never receives them. |
 | `[KD-15.2]` Page images | Coil loads each page through the source's `HttpSource.getImage(page)`, after `getImageUrl(page)` when the page has no `imageUrl`. The source's client, headers and interceptors apply. A strip page decodes at the strip's width in pixels, its height unbounded up to what Android draws (100 MiB). A paged page decodes at its own size, up to Coil's 4096 pixels, so zooming in keeps it sharp. | Mihon's extensions put headers, rate limits and descrambling in their OkHttp client, so loading through it keeps them working unchanged. Coil caches pages on disk. |
 | `[KD-16.1]` Reader | Three modes: a vertical long strip, paged left to right, and paged right to left. The strip is a `LazyColumn`. Paged modes are a `HorizontalPager`, with `reverseLayout` for right to left. The reader opens at `[CT-9.3]`'s mode, and the user can change it per title. | The series type alone misplaces titles: The Breaker is manhwa but paged. Both layouts virtualize, and the pager snaps one page at a time. |
 | `[KD-26]` Collections endpoint | Reading direction comes from MangaBaka's beta `v1` series collections. A failed collections read falls back to `[CT-9.3]`'s kind default. | No stable endpoint gives it. |
@@ -56,7 +56,7 @@ progress covers.
 | ~~`[KD-42]` Reading activity~~ | ~~Showing a page of the next chapter to read, or finishing an unread chapter, stamps the title's `last_read.read_at`. A shelf sorts each title by the newer of that stamp and its newest stored read (`doc/architecture/specs/app.spec.md` `[CT-10.5]`). History still lists only the backend's reads.~~ | ~~Mihon's model: the title being read comes first in the library. The backend records a read only when progress rises, and the history feed reaches the app later still.~~ |
 | `[KD-42.1]` Reading activity | Showing a page of the next chapter to read, or finishing an unread chapter, stamps the title's `title_activity.read_at`. A title's newest read is the newer of that stamp and every backend read ever ingested for it, and a History refresh never lowers it. A shelf sorts each title by it (`doc/architecture/specs/app.spec.md` `[CT-10.6]`). Finishing an unread chapter also extends the title's local History run (`doc/architecture/specs/app.spec.md` `[KD-44]`), so History lists a read the backend has not recorded yet. | Mihon's model: the title being read comes first in the library. The backend records a read only when progress rises, and the history feed reaches the app later still. A History refresh replaces `history_row`, so shelf order must not depend on how much history is stored. |
 | `[KD-43]` Download seam | The saved page references `chapter.id` (`[CT-14.1]`). `ReaderRepository.pages(chapter)` stays the single place pages come from, so a download store can answer it later. No download table ships. | `[NG-4.1]` stands; this only keeps the seam open. Chapter ids survive refetches (`doc/architecture/specs/sources/sources.spec.md` `[CT-13.2]`), so downloads can attach to them without changing existing tables. |
-| `[KD-40]` Load failures | A chapter whose page list fails to load shows an error with Retry in place of its pages. A page whose image fails shows Retry in its place. | A page never shown must not finish a chapter (`[CT-6.2]`). |
+| `[KD-40]` Load failures | A chapter whose page list fails to load shows an error with Retry in place of its pages. A page whose image fails shows Retry in its place. | A page never shown must not finish a chapter (`[CT-6.3]`). |
 
 ## Outcome
 
@@ -196,7 +196,12 @@ read before the backend has it.
 
 ~~Finishing a chapter raised one `progress_outbox` row, which a flush wrote to the backend.~~
 
-### [CT-6.2] Progress push
+### ~~[CT-6.2] Progress push~~
+
+~~A progress write completed a `Reading` status at the stored details' known `chapters`, whatever
+the publication.~~
+
+### [CT-6.3] Progress push
 
 Kind: invariant · Anchor: `app/src/main/kotlin/app/koma/data/LibraryRepository.kt#flush`
 
@@ -232,8 +237,9 @@ Flushing a row, from a snapshot of its fields and `revision`:
    to send, store `remote` and delete the row when its `revision` is unchanged.
 2. Without a snapshot status, a progress write takes a status: no entry, `Planning`,
    `Considering`, `Paused` or `Dropped` becomes `Reading`; `Reading` and `Rereading` stay. When the
-   stored details' `chapters` is known (fetched when missing) and `p ≥ chapters`, a `Reading`
-   status becomes `Completed`.
+   stored details (fetched when missing) give `publication` `Completed`, a known `chapters` and
+   `p ≥ chapters`, a `Reading` status becomes `Completed`. Any other publication never completes:
+   a running series' `chapters` counts only the chapters released so far.
 3. Call `addEntry` when `remote` is null, else `updateEntry`, with the fields left.
 4. Read `entry(ref)` again and store it, or delete `library_entry` when it answers null. Delete the
    row when its `revision` is unchanged; otherwise it stays for the next pass.

@@ -387,8 +387,13 @@ class ProgressOutboxTest {
         }
 
     @Test
-    fun `only Reading completes at a known total including an exact decimal boundary`() = runTest {
-        data class Case(val status: ListStatus?, val total: Double?, val expected: ListStatus)
+    fun `only Reading completes at a final total including an exact decimal boundary`() = runTest {
+        data class Case(
+            val status: ListStatus?,
+            val total: Double?,
+            val expected: ListStatus,
+            val publication: Publication = Publication.Completed,
+        )
         val cases =
             listOf(
                 Case(ListStatus.Reading, 4.5, ListStatus.Completed),
@@ -398,10 +403,12 @@ class ProgressOutboxTest {
                 Case(ListStatus.Rereading, 4.5, ListStatus.Rereading),
                 Case(ListStatus.Planning, 4.5, ListStatus.Completed),
                 Case(null, 4.5, ListStatus.Completed),
+                Case(ListStatus.Reading, 4.4, ListStatus.Reading, Publication.Releasing),
             )
         for ((index, case) in cases.withIndex()) {
             val ref = fake.add("t$index", "Title $index")
             backend.totals[ref] = case.total
+            backend.publications[ref] = case.publication
             if (case.status != null) fake.file(ref, case.status, progress = 4.0)
         }
         library.sync()
@@ -570,6 +577,7 @@ private class ProgressBackend(private val inner: FakeBackend) : Backend by inner
     var progressAck: CompletableDeferred<Unit>? = null
     var readback: CompletableDeferred<Unit>? = null
     val totals = mutableMapOf<MediaRef, Double?>()
+    val publications = mutableMapOf<MediaRef, Publication>()
     val failures = mutableMapOf<MediaRef, String>()
     private val written = mutableSetOf<MediaRef>()
 
@@ -608,7 +616,10 @@ private class ProgressBackend(private val inner: FakeBackend) : Backend by inner
     override suspend fun details(ref: MediaRef): MediaDetails {
         val details = inner.details(ref)
         if (failures[ref] == "details") throw IOException("Details unavailable")
-        return details.copy(chapters = totals[ref])
+        return details.copy(
+            publication = publications[ref] ?: details.publication,
+            chapters = totals[ref],
+        )
     }
 }
 
