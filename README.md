@@ -70,9 +70,9 @@ with both installed Android asks which one completes a sign-in.
 Two workflows run `format` (`nix flake check`, which fails on unformatted files) and `test`
 (`./gradlew testDebugUnitTest lintDebug`):
 
-- [`.github/workflows/check.yml`](.github/workflows/check.yml), on pull requests, also runs
-  `android`: it builds the release APK, signed with the debug key, and uploads it as the
-  `koma-debug-apk` artifact.
+- [`.github/workflows/check.yml`](.github/workflows/check.yml), on pull requests, builds the
+  release APK on the same runner as tests and lint, with one Gradle cache restore. It signs the
+  APK with the debug key and uploads it as the `koma-debug-apk` artifact, even if tests fail.
 - [`.github/workflows/publish.yml`](.github/workflows/publish.yml), on pushes to `main` and
   `develop`, runs `publish` after `format` and `test` pass. It runs
   [`tools/release.nu`](tools/release.nu): when the commits since the last tag call for a release,

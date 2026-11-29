@@ -61,7 +61,8 @@ Releases, and the installed app offers to download it, as ReVanced Manager and M
 | `[KD-6.1]` When an APK is built | When `tools/release.nu` finds a releasing commit since the last tag: `feat` (minor), `fix`, `perf` or `revert` (patch), `build(deps)` (patch), or a breaking change (minor, `[KD-13.1]`). A commit and a revert of it (`This reverts commit <hash>`) since the last tag both count as absent, from the version and the notes. It builds the APK before it publishes the release. | Every release is offered to the installed app, so `docs`, `ci`, `chore`, `refactor`, `style` and `test` commits must not prompt an install. |
 | ~~`[KD-9]` Build number~~ | ~~`EXACT_VERSION` is the release version and `EXACT_BUILD_NUMBER` its `versionCode(version)` from `src/version.ts`: MAJOR·10⁶ + MINOR·10⁴ + PATCH·10² + the beta number, or 99 for a stable release. MINOR, PATCH and the beta number stay below 100.~~ | ~~Android installs over an APK only with a higher `versionCode`; a stable release outranks its betas. The first release, 0.1.0, is 10099, above every AppDrop APK.~~ |
 | `[KD-9.1]` Build number | `app/build.gradle.kts` sets `versionName` from `KOMA_VERSION` (default `0.1.0`) and `versionCode` from `versionCode(versionName)` in `app/src/main/kotlin/app/koma/version/VersionCode.kt`, which `buildSrc` compiles too: MAJOR·10⁶ + MINOR·10⁴ + PATCH·10² + the beta number, or 99 for a stable release. MINOR, PATCH and the beta number stay below 100. | Android installs over an APK only with a higher `versionCode`; a stable release outranks its betas. One definition serves the build and the update check. |
-| `[KD-10]` Trigger | A `publish` workflow on every push to `main` and `develop` and on manual dispatch, after its `format` and `test` jobs pass. A `develop` run fails unless `develop` contains `main`. Runs queue and are never cancelled. A release pushes only its tag, never a commit, so `develop` can be promoted to `main` by fast-forward and still contain it. Pull requests run `format`, `test` and `android` in a separate `check` workflow. | `[G-3]`, `[NG-4.1]`. A run cancelled mid-release can leave a tag without its APK. |
+| ~~`[KD-10]` Trigger~~ | ~~The `check` workflow runs separate `format`, `test` and `android` jobs.~~ | |
+| `[KD-10.1]` Trigger | The `check` workflow runs on pull requests and manual dispatch. It runs `format` and a combined test and APK build job. The `publish` workflow runs on pushes to `main` and `develop` and on manual dispatch. It publishes only after `format` and `test` pass. A `develop` run fails unless `develop` contains `main`. Runs queue and are never cancelled. A release pushes only its tag, never a commit, so `develop` can be fast-forwarded to `main`. | `[G-3]`, `[NG-4.1]`. A run cancelled mid-release can leave a tag without its APK. |
 | ~~`[KD-11]` Check timing~~ | ~~The app asks GitHub once per launch, and only when `version` is set. A missing release (404) means nothing to offer, not a failure.~~ | ~~GitHub allows 60 unauthenticated requests per hour per IP. The web build sets `version` only from `EXACT_VERSION`, which the dev shell defaults to native's `0.1.0`.~~ |
 | `[KD-11.1]` Check timing | The app asks GitHub once per launch. A missing release (404) means nothing to offer, not a failure. | GitHub allows 60 unauthenticated requests per hour per IP. |
 | ~~`[KD-12]` Commit convention~~ | ~~Conventional Commits, checked at `commit-msg` by commitlint with `@commitlint/config-conventional`, through the dev shell's git hooks.~~ | ~~A malformed message is a release semantic-release silently skips.~~ |
@@ -69,6 +70,7 @@ Releases, and the installed app offers to download it, as ReVanced Manager and M
 | ~~`[KD-13]` Version line~~ | ~~Releases stay at 0.x: tag `v0.0.0` on the root commit is the base, so the first release is `0.1.0`, and a breaking change bumps the minor version. Leaving 0.x is a deliberate edit of that rule in `.releaserc.json`.~~ | ~~Koma is a pre-1.0 personal app; semantic-release would otherwise start at `1.0.0` and turn every breaking change into a major.~~ |
 | `[KD-13.1]` Version line | Releases stay at 0.x: tag `v0.0.0` on the root commit is the base, so the first release is `0.1.0`, and a breaking change bumps the minor version. Leaving 0.x is a deliberate edit of `release-type` in `tools/release.nu`. | Koma is a pre-1.0 personal app. |
 | `[KD-14]` Release tooling | One Nushell script, `tools/release.nu`, run from the dev shell, with the GitHub CLI. It replaces semantic-release, and `tools/commit-msg.nu` replaces commitlint, so the repository has no Node toolchain. Its versions and notes reproduce semantic-release's for every release up to `v0.6.0`. | semantic-release and commitlint were the only Node tools, and they brought a package manager, a lockfile and a pinned runtime that Renovate could bump but not lock. |
+| `[KD-15]` Gradle cache | PR tests and APK assembly share a runner and restore once. The publish workflow's tests save the dependency cache and the signed build only restores it. The archive keeps downloaded dependencies, the wrapper distribution and Robolectric's Maven artifacts. It excludes transforms and task outputs. Exact keys prevent older dependencies from accumulating through fallback restores. | The old whole-directory archive grew to 4.87 GB. Parallel PR jobs restored it twice and raced to save it. |
 
 ```mermaid
 flowchart TB
@@ -91,6 +93,8 @@ flowchart TB
   change publishes nothing. — demonstrated by `[VC-2]`~~
 - `[SO-3.1]` A push whose commits are none of `feat`, `fix`, `perf`, `revert`, `build(deps)` or a
   breaking change publishes nothing. — demonstrated by `[VC-2]`, `[VC-4]`
+- `[SO-4]` PR tests and APK assembly share one dependency restore and the same local Gradle
+  state. — demonstrated by `[VC-5]`
 
 ## Contracts
 
@@ -270,6 +274,9 @@ does not have.
   that tag's commit prints its version and its published notes, for every release up to `v0.6.0`.
   On `develop`, a `fix` after `v0.1.0` gives `0.1.1-beta.1`, then `0.1.1-beta.2`; a `feat` after
   `v0.1.1-beta.1` gives `0.2.0-beta.1`. — demonstrates `[SO-3.1]`
+- `[VC-5]` In GitHub Actions, run a PR check twice with unchanged Gradle inputs. The first run
+  saves one dependency archive on a miss. The second restores it once, then runs tests and lint
+  and uploads the debug-signed release APK from the same job. — demonstrates `[SO-4]`
 
 ## Caveats
 
