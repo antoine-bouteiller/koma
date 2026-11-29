@@ -170,10 +170,14 @@ fun ReaderView(
                                 jump = { list.scrollToItem(it + 1) }
                                 onDispose { jump = null }
                             }
-                            BoxWithConstraints(Modifier.fillMaxSize().testTag("reader-strip")) {
+                            val zoom = remember { Zoom() }
+                            BoxWithConstraints(
+                                Modifier.fillMaxSize().zoomableStrip(zoom).testTag("reader-strip")
+                            ) {
                                 LazyColumn(
                                     state = list,
-                                    modifier = Modifier.fillMaxSize().testTag("reader-pages"),
+                                    modifier =
+                                        Modifier.fillMaxSize().zoomed(zoom).testTag("reader-pages"),
                                 ) {
                                     item { Box(Modifier.fillParentMaxHeight()) }
                                     items(state.pages.size, key = { state.pages[it].index }) { index
@@ -526,9 +530,12 @@ private fun PageImage(
     var attempt by remember(page) { mutableIntStateOf(0) }
     var visible by remember(page) { mutableStateOf(false) }
     LaunchedEffect(success, visible, active) { if (success && visible && active) onShown() }
+    // A strip zooms whole; a page zooms alone, and only while it is the page shown.
+    val zoom = remember(page) { Zoom() }
+    LaunchedEffect(zoom, active) { if (!active) zoom.reset() }
     Box(
         (if (stripWidth != null) Modifier.fillMaxWidth().aspectRatio(ratio)
-            else Modifier.fillMaxSize())
+            else Modifier.fillMaxSize().zoomablePage(zoom).zoomed(zoom))
             .testTag("reader-image-${page.index}")
             .onGloballyPositioned {
                 val bounds = it.boundsInWindow()
@@ -551,6 +558,9 @@ private fun PageImage(
                                 )
                                 // A hardware bitmap cannot outgrow the GPU's texture size.
                                 allowHardware(false)
+                            } else {
+                                // Zoomed in, a page decoded to fit the screen would blur.
+                                size(Size.ORIGINAL)
                             }
                             if (attempt > 0) {
                                 memoryCachePolicy(CachePolicy.DISABLED)

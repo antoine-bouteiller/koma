@@ -1,6 +1,8 @@
 package app.koma.reader
 
 import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -162,6 +165,27 @@ class ReaderTest {
 
     private fun previous() {
         app.node("reader-pages").performTouchInput { swipeRight() }
+        app.awaitIdle()
+    }
+
+    /** Where [tag] draws, zoom included, unclipped by the screen. */
+    private fun drawn(tag: String): Rect {
+        val layout = app.node(tag).fetchSemanticsNode().layoutInfo.coordinates
+        return Rect(
+            layout.localToRoot(Offset.Zero),
+            layout.localToRoot(Offset(layout.size.width.toFloat(), layout.size.height.toFloat())),
+        )
+    }
+
+    private fun zoomIn() {
+        app.node("reader-pages").performTouchInput {
+            pinch(
+                center - Offset(40f, 0f),
+                center - Offset(width * 0.45f, 0f),
+                center + Offset(40f, 0f),
+                center + Offset(width * 0.45f, 0f),
+            )
+        }
         app.awaitIdle()
     }
 
@@ -403,6 +427,46 @@ class ReaderTest {
         // Finished on its last page, chapter 1 kept no position and opens at its start.
         current(1, 2)
         app.node("reader-controls").assert(hasAnyDescendant(hasText("Chapter 1.0")))
+    }
+
+    @Test
+    fun `a pinched page zooms and pans before the next swipe turns it`() {
+        fixture("c1" to 1f)
+        pages("c1", 3)
+        val requests = CopyOnWriteArrayList<ImageRequest>()
+        val success = app.image
+        app.image = { request ->
+            requests += request
+            success(request)
+        }
+        open("c1")
+        val screen = drawn("reader")
+        zoomIn()
+        val zoomed = drawn("reader-image-0")
+        assertTrue(zoomed.width > screen.width * 1.5f)
+        next()
+        current(1, 3)
+        val panned = drawn("reader-image-0")
+        assertTrue(panned.left < zoomed.left)
+        next()
+        current(2, 3)
+        previous()
+        current(1, 3)
+        assertEquals(screen.width, drawn("reader-image-0").width, 0.5f)
+        // Decoded at its own size rather than the screen's, a zoomed page stays sharp.
+        val request = requests.last { it.data.toString() == "${IMAGE}c1-1.png" }
+        assertEquals(Size.ORIGINAL, app.work { request.sizeResolver.size() })
+    }
+
+    @Test
+    fun `a pinched strip zooms`() {
+        fixture("c1" to 1f, strip = true)
+        pages("c1", 2)
+        open("c1")
+        val screen = drawn("reader")
+        zoomIn()
+        val zoomed = drawn("reader-image-0")
+        assertTrue(zoomed.width > screen.width * 1.5f)
     }
 
     @Test
