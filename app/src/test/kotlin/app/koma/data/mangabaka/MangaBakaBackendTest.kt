@@ -2,11 +2,13 @@ package app.koma.data.mangabaka
 
 import app.koma.data.BackendId
 import app.koma.data.ExpiredCursorException
+import app.koma.data.HttpException
 import app.koma.data.ListChange
 import app.koma.data.ListEntry
 import app.koma.data.ListStatus
 import app.koma.data.MediaRef
 import app.koma.data.ReadingDirection
+import app.koma.data.RejectedWriteException
 import app.koma.data.httpClient
 import app.koma.testing.BATCH
 import app.koma.testing.CHANGES
@@ -543,4 +545,27 @@ class MangaBakaBackendTest {
             details.tags.map { it.name to it.rank },
         )
     }
+
+    @Test
+    fun `a refused write is rejected but a transient or auth failure keeps its exception`() =
+        runTest {
+            for (status in listOf(400, 403, 404, 409, 422, 499)) {
+                network.answer("$LIBRARY/1", status, "{}")
+                assertTrue(
+                    "add $status",
+                    failure { backend.addEntry(ref(1), ListStatus.Dropped) }
+                        is RejectedWriteException,
+                )
+                assertTrue(
+                    "update $status",
+                    failure { backend.updateEntry(ref(1), ListStatus.Dropped) }
+                        is RejectedWriteException,
+                )
+            }
+            for (status in listOf(408, 429, 500, 503)) {
+                network.answer("$LIBRARY/1", status, "{}")
+                val e = failure { backend.updateEntry(ref(1), ListStatus.Dropped) }
+                assertTrue("$status", e is HttpException && e.status == status)
+            }
+        }
 }

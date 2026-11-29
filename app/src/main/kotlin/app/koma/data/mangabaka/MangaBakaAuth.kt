@@ -3,6 +3,7 @@ package app.koma.data.mangabaka
 import app.koma.AuthBrowser
 import app.koma.SecretStore
 import app.koma.data.HttpException
+import app.koma.data.RejectedWriteException
 import app.koma.data.Session
 import app.koma.data.SignInResult
 import app.koma.data.SignedOutException
@@ -176,10 +177,23 @@ class MangaBakaAuth(
 
     /** A write with [body] as JSON, refreshed as for [get]. A reply that is not 2xx throws. */
     suspend fun send(method: String, url: String, body: String) {
-        authorized(Request.Builder().url(url).method(method, body.toRequestBody(JSON)))
+        authorized(Request.Builder().url(url).method(method, body.toRequestBody(JSON))) { status ->
+            val error = HttpException(status)
+            when (status) {
+                401,
+                408,
+                429 -> error
+                in 400..499 ->
+                    RejectedWriteException(error.message.orEmpty()).apply { initCause(error) }
+                else -> error
+            }
+        }
     }
 
-    private suspend fun authorized(request: Request.Builder): String {
+    private suspend fun authorized(
+        request: Request.Builder,
+        failure: (Int) -> IOException = ::HttpException,
+    ): String {
         val (initial, session) =
             synchronized(lock) {
                 (current.value ?: throw SignedOutException()) to generation
@@ -191,7 +205,7 @@ class MangaBakaAuth(
             tokens = refresh(tokens, session)
             reply = request(request, tokens)
         }
-        if (reply.first !in 200..299) throw HttpException(reply.first)
+        if (reply.first !in 200..299) throw failure(reply.first)
         return reply.second
     }
 

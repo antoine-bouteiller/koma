@@ -15,7 +15,7 @@ related:
 
 MangaBaka is v1's backend: it holds the account, the library and the reading history, rates every
 title across sites, and keeps a changes feed of the library. `MangaBakaBackend` implements
-`doc/architecture/specs/backend/backend.spec.md` `[CT-1.5]` over its REST API and its OAuth
+`doc/architecture/specs/backend/backend.spec.md` `[CT-1.6]` over its REST API and its OAuth
 sign-in.
 
 ## Design
@@ -38,7 +38,11 @@ sign-in.
 
 ## Contracts
 
-### [CT-16] MangaBaka mapping
+### ~~[CT-16] MangaBaka mapping~~
+
+~~MangaBaka used the same exception for permanent and transient HTTP write failures.~~
+
+### [CT-16.1] MangaBaka mapping
 
 Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/mangabaka/MangaBakaBackend.kt`
 
@@ -61,7 +65,7 @@ Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/mangabaka/MangaBakaBacke
 | `changes` | `GET /v2/my/library/changes?limit=1000`; a 400 to a request with a cursor throws `ExpiredCursorException`. Lists and unknown item kinds are skipped. |
 | `entry` | `GET /v1/my/library/{id}`; a 404 is `null` |
 | `readingDirection` | `GET /v1/series/{id}/collections`; the first collection whose `language.iso` matches the series' `original_language`, else the first collection, else `null`. Further pages are read until a match or the end. |
-| `addEntry`, `updateEntry` | `POST` and `PATCH /v1/my/library/{id}`, sending `state`, `progress_chapter` and `rating`, the score times 20 rounded to an integer; MangaBaka stores a `rating` of 0 as none |
+| `addEntry`, `updateEntry` | `POST` and `PATCH /v1/my/library/{id}`, sending `state`, `progress_chapter` and `rating`, the score times 20 rounded to an integer; MangaBaka stores a `rating` of 0 as none. HTTP 4xx replies other than 401, 408 and 429 throw `RejectedWriteException`. |
 | `readEvents` | `GET /v2/my/library/events?event_type=progress_update`; undated events are dropped |
 | `userName` | `GET /v1/my/profile`: `preferred_username`, else `nickname`, else empty |
 

@@ -28,14 +28,14 @@ and the reading history are the backend's. v1's backend is MangaBaka. Everything
 
 | Decision | Choice | Rationale |
 | --- | --- | --- |
-| `[KD-20]` Backend | One interface, `Backend` (`[CT-1.5]`). MangaBaka implements it as `MangaBakaBackend` in `app.koma.data.mangabaka`, with its sign-in. `KomaApplication` builds it and passes it to `AppContainer`; nothing else imports that package. | Koma is built as a client of this service, so "tracker", Mihon's word for a sync target added afterwards, misnames it. A name ending in `Service` would be confused with Android's component. One interface, not one per capability: `[NG-5]` allows one backend at a time, and library entries reference the backend's own media ids. |
+| `[KD-20]` Backend | One interface, `Backend` (`[CT-1.6]`). MangaBaka implements it as `MangaBakaBackend` in `app.koma.data.mangabaka`, with its sign-in. `KomaApplication` builds it and passes it to `AppContainer`; nothing else imports that package. | Koma is built as a client of this service, so "tracker", Mihon's word for a sync target added afterwards, misnames it. A name ending in `Service` would be confused with Android's component. One interface, not one per capability: `[NG-5]` allows one backend at a time, and library entries reference the backend's own media ids. |
 
 | Leaf | Module |
 | --- | --- |
 | `doc/architecture/specs/backend/mangabaka.spec.md` | `app/src/main/kotlin/app/koma/data/mangabaka/` |
 
 `doc/architecture/specs/discover.spec.md` `[CT-11]` adds members when Discover ships.
-The reader's members are part of `[CT-1.5]`.
+The reader's members are part of `[CT-1.6]`.
 
 ## Outcome
 
@@ -44,7 +44,11 @@ The reader's members are part of `[CT-1.5]`.
 
 ## Contracts
 
-### [CT-1.5] Backend
+### ~~[CT-1.5] Backend~~
+
+~~Library writes did not distinguish permanent refusals from transient failures.~~
+
+### [CT-1.6] Backend
 
 Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/Backend.kt`
 
@@ -100,6 +104,7 @@ data class Session(val signedIn: Boolean, val error: String)
 data class SignInResult(val ok: Boolean, val error: String)
 class SignedOutException : IOException("Not signed in.")
 class ExpiredCursorException : IOException("Cursor refused.")
+class RejectedWriteException(message: String) : IOException(message)
 
 interface Backend {
     val id: BackendId
@@ -130,8 +135,9 @@ Every member throws an `IOException` for any failure, an unreadable reply includ
 see HTTP statuses or serialization. `changes(null)` pages through the whole library; a refused
 cursor throws `ExpiredCursorException`, and a backend without a changes feed refuses every cursor.
 `addEntry` puts media in the library; `updateEntry` changes only the fields it is given, and a
-`score` of 0 clears the rating. Either throws an `IOException` when the library already holds the
-entry, or does not hold it, as the call assumed. A backend whose API only upserts implements both
+`score` of 0 clears the rating. Only these two methods throw `RejectedWriteException` for a write
+the backend refuses and would refuse again. Other failures remain retryable, except sign-out.
+A backend whose API only upserts implements both
 the same way. `media` accepts any number of refs; a ref the backend no longer answers is missing
 from the result. `readEvents` answers newest first; `since` keeps events at or after that instant
 (epoch ms), and a cursor is valid only with the filters that made it. Every score, the backend's

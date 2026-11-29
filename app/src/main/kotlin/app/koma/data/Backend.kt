@@ -112,6 +112,9 @@ data class SignInResult(val ok: Boolean, val error: String)
 /** The person is not signed in, or their session ended. */
 class SignedOutException : IOException("Not signed in.")
 
+/** The backend refused a write it will refuse again; retrying cannot succeed. */
+class RejectedWriteException(message: String) : IOException(message)
+
 class ExpiredCursorException : IOException("Cursor refused.")
 
 /**
@@ -140,7 +143,7 @@ interface Backend {
     /** Null when the library does not hold [ref]. */
     suspend fun entry(ref: MediaRef): ListEntry?
 
-    /** Throws when the library already holds [ref]. */
+    /** Throws [RejectedWriteException] when the backend refuses to add the entry. */
     suspend fun addEntry(
         ref: MediaRef,
         status: ListStatus,
@@ -149,8 +152,8 @@ interface Backend {
     )
 
     /**
-     * Changes only the fields given; a [score] of 0 clears the rating. Throws when the library does
-     * not hold [ref].
+     * Changes only the fields given. A [score] of 0 clears the rating. Throws
+     * [RejectedWriteException] when the backend refuses to update the entry.
      */
     suspend fun updateEntry(
         ref: MediaRef,
