@@ -294,9 +294,15 @@ fun KomaApp(container: AppContainer) {
                                 contentPadding = contentPadding,
                             )
                         root == Tab.Library && session.signedIn ->
-                            LibraryView(container, contentPadding) {
-                                stack += Route.Title(it, UUID.randomUUID().toString())
-                            }
+                            LibraryView(
+                                container,
+                                contentPadding,
+                                onOpen = { stack += Route.Title(it, UUID.randomUUID().toString()) },
+                                onRead = { ref, chapter ->
+                                    stack +=
+                                        Route.Reader(ref, chapter, UUID.randomUUID().toString())
+                                },
+                            )
                         root == Tab.Library ->
                             SignInPrompt(
                                 backend = sessionModel.backendName,

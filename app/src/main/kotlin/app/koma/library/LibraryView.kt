@@ -22,12 +22,15 @@ import app.koma.data.MediaRef
 import app.koma.ui.EmptyState
 import app.koma.ui.LoadingState
 
-/** The signed-in person's library. [onOpen] opens a title. */
+/**
+ * The signed-in person's library. [onOpen] opens a title, and [onRead] one of its chapters by URL.
+ */
 @Composable
 fun LibraryView(
     container: AppContainer,
     contentPadding: PaddingValues,
     onOpen: (MediaRef) -> Unit,
+    onRead: (MediaRef, String) -> Unit,
 ) {
     val model = viewModel { LibraryViewModel(container) }
     LaunchedEffect(model) { model.open() }
@@ -66,6 +69,7 @@ fun LibraryView(
                     contentPadding,
                     model::refresh,
                     onOpen,
+                    onRead,
                 )
         }
     }

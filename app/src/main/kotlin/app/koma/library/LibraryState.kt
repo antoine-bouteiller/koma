@@ -7,7 +7,7 @@ import app.koma.data.MediaRef
 
 /**
  * [unread] counts the chapters its title screen shows unread. [unmatched] when no source bound it
- * on its last search.
+ * on its last search. [next] is the URL of its next chapter to read, if any.
  */
 data class Manga(
     val ref: MediaRef,
@@ -15,6 +15,7 @@ data class Manga(
     val cover: String,
     val unread: Int = 0,
     val unmatched: Boolean = false,
+    val next: String? = null,
 )
 
 /** A tab of the library, in [Library.items]' order. */
@@ -34,6 +35,7 @@ fun shelves(
     library: Library,
     unread: Map<MediaRef, Int>,
     unmatched: Set<MediaRef>,
+    next: Map<MediaRef, String>,
 ): List<Shelf> {
     val shown = library.items.filter { it.media.kind != Kind.Novel }
     return SHELVES.map { rule ->
@@ -49,6 +51,7 @@ fun shelves(
                         it.media.cover,
                         unread[it.media.ref] ?: 0,
                         it.media.ref in unmatched,
+                        next[it.media.ref],
                     )
                 },
         )
@@ -70,13 +73,15 @@ fun libraryState(
     library: Library,
     unread: Map<MediaRef, Int>,
     unmatched: Set<MediaRef>,
+    next: Map<MediaRef, String>,
     syncing: Boolean,
     failed: Boolean,
 ): LibraryState =
     when {
         !library.synced && failed -> LibraryState.Failed
         !library.synced -> LibraryState.Loading
-        else -> LibraryState.Shelves(shelves(library, unread, unmatched), refreshing = syncing)
+        else ->
+            LibraryState.Shelves(shelves(library, unread, unmatched, next), refreshing = syncing)
     }
 
 /** An empty shelf's title and what will show up there. */

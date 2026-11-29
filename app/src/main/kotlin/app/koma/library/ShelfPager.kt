@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -67,6 +68,7 @@ fun ShelfPager(
     contentPadding: PaddingValues,
     onRefresh: () -> Unit,
     onOpen: (MediaRef) -> Unit,
+    onRead: (MediaRef, String) -> Unit,
 ) {
     val pager = rememberPagerState { state.shelves.size }
     val scope = rememberCoroutineScope()
@@ -134,7 +136,7 @@ fun ShelfPager(
                     )
                 },
             ) {
-                CoverGrid(shelf, images, grid, padding, onOpen)
+                CoverGrid(shelf, images, grid, padding, onOpen, onRead)
             }
         }
     }
@@ -147,6 +149,7 @@ private fun CoverGrid(
     grid: LazyGridState,
     contentPadding: PaddingValues,
     onOpen: (MediaRef) -> Unit,
+    onRead: (MediaRef, String) -> Unit,
 ) {
     val direction = LocalLayoutDirection.current
     LazyVerticalGrid(
@@ -208,6 +211,22 @@ private fun CoverGrid(
                                     .testTag("unread-${manga.ref.id}"),
                         ) {
                             Text("${manga.unread}")
+                        }
+                    }
+                    manga.next?.let { chapter ->
+                        FilledIconButton(
+                            onClick = { onRead(manga.ref, chapter) },
+                            modifier =
+                                Modifier.align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                                    .size(36.dp)
+                                    .testTag("play-${manga.ref.id}"),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_play),
+                                contentDescription = "Read",
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                 }

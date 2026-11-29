@@ -46,7 +46,7 @@ DELETE FROM chapter_update;
 
 -- The chapters each library title's screen shows: its bound source manga's, without hidden scanlators' nor outdated part chapters.
 shownInLibrary:
-SELECT e.media_id, e.progress, o.progress AS queued_progress, c.number FROM library_entry e
+SELECT e.media_id, e.progress, o.progress AS queued_progress, c.number, c.url FROM library_entry e
 LEFT JOIN progress_outbox o ON o.backend = e.backend AND o.media_id = e.media_id
 JOIN binding b ON b.backend = e.backend AND b.media_id = e.media_id
 JOIN chapter c ON c.source = b.source AND c.manga_url = b.manga_url
@@ -55,4 +55,5 @@ WHERE e.backend = ? AND NOT EXISTS (
 )
 AND (c.number = CAST(c.number AS INTEGER) OR CAST(c.number AS INTEGER) >= (
   SELECT MAX(CAST(l.number AS INTEGER)) FROM chapter l WHERE l.source = c.source AND l.manga_url = c.manga_url
-));
+))
+ORDER BY e.media_id, c.position;

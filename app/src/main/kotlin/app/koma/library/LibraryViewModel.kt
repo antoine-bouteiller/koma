@@ -17,12 +17,13 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
     val state: StateFlow<LibraryState> =
         combine(
                 container.library.library,
-                container.library.unread,
+                combine(container.library.unread, container.library.next, ::Pair),
                 container.library.unmatched,
                 container.updater.syncing,
                 container.updater.syncFailed,
-                ::libraryState,
-            )
+            ) { library, (unread, next), unmatched, syncing, failed ->
+                libraryState(library, unread, unmatched, next, syncing, failed)
+            }
             .stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
 
     /**

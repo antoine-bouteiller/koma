@@ -153,6 +153,25 @@ class LibraryRepository(
                 .eachCount()
         }
 
+    /**
+     * The URL of each library title's next chapter to read, as `nextChapter` picks it among those
+     * its screen shows. A title without a stored chapter list, or with none unread, is missing.
+     */
+    val next: Flow<Map<MediaRef, String>> =
+        store.watch({ listOf(chapterQueries.shownInLibrary(name)) }) {
+            chapterQueries
+                .shownInLibrary(name)
+                .executeAsList()
+                .filter {
+                    val number = chapterNumber(it.number.toFloat())
+                    number != null &&
+                        !isChapterRead(number, maxOf(it.progress ?: 0.0, it.queued_progress ?: 0.0))
+                }
+                // Rows run in list order, so the last one kept per title comes first in reading
+                // order.
+                .associate { MediaRef(backend.id, it.media_id) to it.url }
+        }
+
     /** The media no source bound on its last search. */
     val unmatched: Flow<Set<MediaRef>> =
         store.watch({ listOf(bindingQueries.unmatched(name)) }) {
