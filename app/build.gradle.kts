@@ -95,6 +95,7 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.imagedecoder)
     implementation(libs.injekt)
     implementation(libs.jsoup)
     implementation(libs.kotlinx.coroutines.android)

@@ -9,6 +9,7 @@ import app.koma.auth.KeystoreSecretStore
 import app.koma.data.KomaDatabase
 import app.koma.data.httpClient
 import app.koma.data.mangabaka.MangaBakaBackend
+import app.koma.reader.BundledImageDecoder
 import app.koma.reader.SourcePageFetcher
 import app.koma.reader.SourcePageKeyer
 import app.koma.source.sources
@@ -34,6 +35,7 @@ class KomaApplication : Application() {
                         add(SourcePageKeyer())
                         add(SourcePageFetcher.Factory())
                         add(OkHttpNetworkFetcherFactory(callFactory = { http }))
+                        add(BundledImageDecoder.Factory())
                     }
                     .build(),
             driver = AndroidSqliteDriver(KomaDatabase.Schema, this, "koma.db"),
