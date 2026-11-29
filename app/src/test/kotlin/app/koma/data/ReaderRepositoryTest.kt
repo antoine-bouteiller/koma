@@ -91,42 +91,33 @@ class ReaderRepositoryTest {
     }
 
     @Test
-    fun `finishing an unnumbered, covered or remotely completed chapter writes no progress`() =
-        runTest {
-            data class Case(val status: ListStatus?, val progress: Double?, val number: Float)
-            val cases =
-                listOf(
-                    Case(ListStatus.Reading, 3.0, -1f),
-                    Case(ListStatus.Reading, 3.0, 3f),
-                    Case(ListStatus.Reading, 3.0, 2f),
-                    Case(ListStatus.Completed, 3.0, 4f),
-                    Case(null, null, 0f),
-                )
-            for ((index, case) in cases.withIndex()) {
-                val ref = fake.add("t$index", "Title $index")
-                if (case.status != null) fake.file(ref, case.status, progress = case.progress)
-            }
-            library.sync()
-            fake.calls.clear()
-            for ((index, case) in cases.withIndex()) {
-                val ref = MediaRef(BackendId.MangaBaka, "t$index")
-                shown(ref, "/c1" to case.number)
-                reader.finish(reader.begin(ref), reader.open(ref, "/c1"))
-                if (case.status != ListStatus.Completed) assertNull(pending(ref))
-            }
-            library.flush()
-            for ((index, _) in cases.withIndex()) {
-                assertNull(pending(MediaRef(BackendId.MangaBaka, "t$index")))
-            }
-            assertEquals(listOf("entry(t3)"), fake.calls.filter { it.startsWith("entry(") })
-            assertEquals(
-                0,
-                fake.calls.count { it.startsWith("addEntry(") || it.startsWith("updateEntry(") },
+    fun `finishing an unnumbered or covered chapter writes no progress`() = runTest {
+        data class Case(val status: ListStatus?, val progress: Double?, val number: Float)
+        val cases =
+            listOf(
+                Case(ListStatus.Reading, 3.0, -1f),
+                Case(ListStatus.Reading, 3.0, 3f),
+                Case(ListStatus.Reading, 3.0, 2f),
+                Case(null, null, 0f),
             )
-            val completed = MediaRef(BackendId.MangaBaka, "t3")
-            assertEquals(ListStatus.Completed, fake.entry(completed)?.status)
-            assertEquals(3.0, library.entry(completed).first()?.entry?.progress)
+        for ((index, case) in cases.withIndex()) {
+            val ref = fake.add("t$index", "Title $index")
+            if (case.status != null) fake.file(ref, case.status, progress = case.progress)
         }
+        library.sync()
+        fake.calls.clear()
+        for ((index, case) in cases.withIndex()) {
+            val ref = MediaRef(BackendId.MangaBaka, "t$index")
+            shown(ref, "/c1" to case.number)
+            reader.finish(reader.begin(ref), reader.open(ref, "/c1"))
+            assertNull(pending(ref))
+        }
+        library.flush()
+        assertEquals(
+            0,
+            fake.calls.count { it.startsWith("addEntry(") || it.startsWith("updateEntry(") },
+        )
+    }
 
     @Test
     fun `finishing clears a saved page and keeps the decimal progress pending before a flush`() =

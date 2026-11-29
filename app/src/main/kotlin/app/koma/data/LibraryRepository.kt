@@ -288,17 +288,14 @@ class LibraryRepository(
         val ref = MediaRef(backend.id, snapshot.media_id)
         val remote = backend.entry(ref)
         val progress =
-            snapshot.progress?.takeUnless {
-                remote != null &&
-                    (remote.status == ListStatus.Completed || (remote.progress ?: 0.0) >= it)
-            }
+            snapshot.progress?.takeUnless { remote != null && (remote.progress ?: 0.0) >= it }
         var status = snapshot.status?.let(ListStatus::valueOf)
         val droppedProgress = snapshot.progress.takeIf { progress == null }
         if (progress == null && status == null && (snapshot.score == null || remote == null)) {
             confirm(ref, snapshot, generation, remote, droppedProgress)
             return
         }
-        if (progress != null && status == null) {
+        if (progress != null && status == null && remote?.status != ListStatus.Completed) {
             val details = media.loadDetails(ref)
             // A running series' total is only its latest chapter so far.
             val total = details.chapters.takeIf { details.publication == Publication.Completed }

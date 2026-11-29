@@ -449,13 +449,13 @@ class ProgressOutboxTest {
             val local = checkNotNull(library.entry(ref).first()).entry
             assertEquals("status $status", expected, remote.status)
             assertEquals("cached status $status", expected, local.status)
-            assertEquals(if (status == ListStatus.Completed) 4.0 else 4.5, remote.progress)
+            assertEquals(4.5, remote.progress)
             assertEquals(remote.progress, local.progress)
             assertEquals(if (status == null) null else 3.5, local.score)
             assertNull(queued(ref))
         }
         assertEquals(1, fake.calls.count { it.startsWith("addEntry(") })
-        assertEquals(6, fake.calls.count { it.startsWith("updateEntry(") })
+        assertEquals(7, fake.calls.count { it.startsWith("updateEntry(") })
     }
 
     @Test

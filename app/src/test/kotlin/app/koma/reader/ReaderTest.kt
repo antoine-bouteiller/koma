@@ -785,16 +785,17 @@ class ReaderTest {
     }
 
     @Test
-    fun `remote completion prevents a progress write now and on next launch`() {
+    fun `remote completion still takes progress and keeps its status`() {
         fixture("c4" to 4f, progress = 3.0, state = "completed")
         pages("c4", 2)
+        remote("completed", 3.0, confirmed = "completed" to 4.0)
         open("c4", "archived")
         next()
-        assertTrue(writes().isEmpty())
-        assertTrue(app.network.requests.any { it.method == "GET" && it.url == "$LIBRARY/1" })
-        app.reload()
-        current(1, 2)
-        assertTrue(writes().isEmpty())
+        app.awaitIdle()
+        assertEquals(listOf("""{"progress_chapter":4.0}"""), writes().map { it.body })
+        assertEquals(ListStatus.Completed, titleEntry()?.entry?.status)
+        assertEquals(4.0, titleEntry()?.entry?.progress)
+        assertFalse(titleEntry()!!.pending)
     }
 
     @Test
