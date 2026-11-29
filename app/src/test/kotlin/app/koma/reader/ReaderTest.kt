@@ -1076,6 +1076,20 @@ class ReaderTest {
     }
 
     @Test
+    fun `opening an unread chapter past the next one asks first`() {
+        fixture("c3" to 3f, "c2" to 2f, "c1" to 1f, progress = 1.0)
+        pages("c3", 1)
+        open("c3")
+        app.node("skip-chapter").assert(hasText("Chapter 2.0", substring = true))
+        app.tap("cancel-skip")
+        app.missing("skip-chapter")
+        app.missing("reader")
+        enter("c3")
+        app.tap("confirm-skip")
+        current(1, 1)
+    }
+
+    @Test
     fun `the title screen shows no play button once every chapter is read`() {
         fixture("c2" to 2f, "c1" to 1f, progress = 2.0)
         app.launch()

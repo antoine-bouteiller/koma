@@ -59,6 +59,14 @@ class ChapterRowTest {
     private fun keys(chapters: Chapters) = (chapters as Chapters.Bound).chapters.map { it.key }
 
     @Test
+    fun `only an unread chapter numbered past the next one skips ahead`() {
+        val next = ChapterRow("a2", "Chapter 2", "A", 2.0)
+        assertEquals(true, skipsAhead(ChapterRow("a3", "Chapter 3", "A", 3.0), next))
+        assertEquals(false, skipsAhead(ChapterRow("b2", "Chapter 2", "B", 2.0), next))
+        assertEquals(false, skipsAhead(ChapterRow("x", "Extra", "A", null), next))
+    }
+
+    @Test
     fun `hiding every scanlator says the chapters are filtered out`() {
         val chapters =
             boundChapters(

@@ -125,6 +125,7 @@ private fun TitleContent(
     var picking by rememberSaveable { mutableStateOf(false) }
     var rating by rememberSaveable { mutableStateOf(false) }
     var filtering by rememberSaveable { mutableStateOf(false) }
+    var skipping by rememberSaveable { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     if (state.scanlators.isNotEmpty()) {
         HeaderAction {
@@ -199,7 +200,11 @@ private fun TitleContent(
                     if (about.tags.isNotEmpty()) section(key = "tags") { Tags(about.tags) }
                 }
             }
-            state.chapters?.let { chapters(it, model, onRead) }
+            state.chapters?.let {
+                chapters(it, model) { row ->
+                    if (skipsAhead(row, next)) skipping = row.key else onRead(row.key)
+                }
+            }
         }
         if (next != null) {
             FloatingActionButton(
@@ -228,6 +233,18 @@ private fun TitleContent(
                 model.setStatus(it)
             },
             onDismiss = { picking = false },
+        )
+    }
+    val skipped = (state.chapters as? Chapters.Bound)?.chapters?.find { it.key == skipping }
+    if (skipped != null && next != null) {
+        SkipDialog(
+            skipped,
+            next,
+            onRead = {
+                skipping = null
+                onRead(skipped.key)
+            },
+            onDismiss = { skipping = null },
         )
     }
     if (filtering && state.scanlators.isNotEmpty()) {

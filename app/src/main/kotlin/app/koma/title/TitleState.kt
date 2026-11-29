@@ -141,6 +141,16 @@ fun readChapters(chapters: Chapters?, progress: Double?): Chapters? =
 fun nextChapter(chapters: Chapters?): ChapterRow? =
     (chapters as? Chapters.Bound)?.chapters?.lastOrNull { it.number != null && !it.read }
 
+/**
+ * Whether opening [row] skips past [next], the next chapter to read: it is numbered above it, so
+ * unread. Another scanlator's copy of [next] does not skip.
+ */
+fun skipsAhead(row: ChapterRow, next: ChapterRow?): Boolean {
+    val number = row.number ?: return false
+    val nextNumber = next?.number ?: return false
+    return number > nextNumber
+}
+
 /** [chapters] with [saved]'s page on its chapter while that is the [nextChapter]. */
 fun resumedChapters(chapters: Chapters?, saved: SavedPage?): Chapters? {
     if (chapters !is Chapters.Bound || saved == null) return chapters

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -18,6 +19,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,7 +36,11 @@ import app.koma.ui.TitleFont
 
 /** The title's chapters, from its bound source, or the source manga it could be bound to. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-fun LazyListScope.chapters(chapters: Chapters, model: TitleViewModel, onRead: (String) -> Unit) {
+fun LazyListScope.chapters(
+    chapters: Chapters,
+    model: TitleViewModel,
+    onOpen: (ChapterRow) -> Unit,
+) {
     section(key = "chapters-header") { ChaptersHeader(chapters, model) }
     when (chapters) {
         Chapters.Loading ->
@@ -102,7 +108,7 @@ fun LazyListScope.chapters(chapters: Chapters, model: TitleViewModel, onRead: (S
                             chapter.scanlator?.ifEmpty { null },
                         )
                         .joinToString(" • "),
-                    Modifier.clickable(role = Role.Button) { onRead(chapter.key) }
+                    Modifier.clickable(role = Role.Button) { onOpen(chapter) }
                         .testTag("chapter-${chapter.key}"),
                     read = chapter.read,
                 )
@@ -166,6 +172,28 @@ private fun Line(name: String, detail: String?, modifier: Modifier, read: Boolea
             )
         }
     }
+}
+
+/** Asks before opening [chapter], an unread chapter past [next]. */
+@Composable
+fun SkipDialog(chapter: ChapterRow, next: ChapterRow, onRead: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Skip ahead?") },
+        text = {
+            Text(
+                "${next.name} is the next chapter to read. Finishing ${chapter.name} marks " +
+                    "every chapter before it read.",
+                Modifier.testTag("skip-chapter"),
+            )
+        },
+        dismissButton = {
+            TextButton(onDismiss, Modifier.testTag("cancel-skip")) { Text("Cancel") }
+        },
+        confirmButton = {
+            TextButton(onRead, Modifier.testTag("confirm-skip")) { Text("Read") }
+        },
+    )
 }
 
 /** The scanlators of the bound chapters, each checked while its chapters show. */
