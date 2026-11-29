@@ -135,12 +135,16 @@ fun readChapters(chapters: Chapters?, progress: Double?): Chapters? =
         )
 
 /**
- * [chapters] with [saved]'s page on its chapter while that is the next to read: the first unread
- * numbered row from the bottom, as `nextChapter` picks it in the reader.
+ * The next chapter to read: the first unread numbered row from the bottom, as `nextChapter` picks
+ * it in the reader.
  */
+fun nextChapter(chapters: Chapters?): ChapterRow? =
+    (chapters as? Chapters.Bound)?.chapters?.lastOrNull { it.number != null && !it.read }
+
+/** [chapters] with [saved]'s page on its chapter while that is the [nextChapter]. */
 fun resumedChapters(chapters: Chapters?, saved: SavedPage?): Chapters? {
     if (chapters !is Chapters.Bound || saved == null) return chapters
-    val next = chapters.chapters.lastOrNull { it.number != null && !it.read } ?: return chapters
+    val next = nextChapter(chapters) ?: return chapters
     if (next.key != saved.chapterUrl) return chapters
     return chapters.copy(
         chapters = chapters.chapters.map { if (it === next) it.copy(page = saved.page) else it }

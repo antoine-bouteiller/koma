@@ -1061,6 +1061,30 @@ class ReaderTest {
     }
 
     @Test
+    fun `the title screen's play button opens the next chapter to read where the user left it`() {
+        fixture("c3" to 3f, "c2" to 2f, "c1" to 1f, progress = 1.0)
+        pages("c2", 3)
+        pages("c3", 1)
+        app.launch()
+        app.tap("manga-1")
+        app.tap("title-play")
+        current(1, 3)
+        next()
+        app.back()
+        app.tap("title-play")
+        current(2, 3)
+    }
+
+    @Test
+    fun `the title screen shows no play button once every chapter is read`() {
+        fixture("c2" to 2f, "c1" to 1f, progress = 2.0)
+        app.launch()
+        app.tap("manga-1")
+        chapterRead("c1")
+        app.missing("title-play")
+    }
+
+    @Test
     fun `a read chapter left unfinished reopens on its first page`() {
         fixture("c2" to 2f, "c1" to 1f, progress = 1.0)
         pages("c1", 3)

@@ -38,6 +38,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -136,6 +137,7 @@ private fun TitleContent(
         }
     }
     TrackHeaderBackdrop(list)
+    val next = nextChapter(state.chapters)
     val pull = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = state.refreshing,
@@ -155,7 +157,12 @@ private fun TitleContent(
         LazyColumn(
             state = list,
             contentPadding =
-                PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
+                PaddingValues(
+                    bottom =
+                        contentPadding.calculateBottomPadding() +
+                            16.dp +
+                            if (next != null) PlayClearance else 0.dp
+                ),
             modifier = Modifier.fillMaxSize().testTag("title-content"),
         ) {
             item(key = "header") {
@@ -194,6 +201,24 @@ private fun TitleContent(
             }
             state.chapters?.let { chapters(it, model, onRead) }
         }
+        if (next != null) {
+            FloatingActionButton(
+                onClick = { onRead(next.key) },
+                modifier =
+                    Modifier.align(Alignment.BottomEnd)
+                        .padding(
+                            end = 16.dp,
+                            bottom = contentPadding.calculateBottomPadding() + 16.dp,
+                        )
+                        .testTag("title-play"),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_play),
+                    contentDescription = "Read",
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
     }
     if (picking) {
         StatusSheet(
@@ -224,6 +249,9 @@ private fun TitleContent(
         )
     }
 }
+
+// The play button's height and its gap above the list's end, so the last row clears it.
+private val PlayClearance = 56.dp + 16.dp
 
 /** An item set apart from the one above it; list rows use plain items and sit closer. */
 internal fun LazyListScope.section(key: String, content: @Composable () -> Unit) =
