@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -251,6 +252,15 @@ fun KomaApp(container: AppContainer) {
                 val stack = stacks.getValue(owner)
                 val contentPadding = PaddingValues(top = headerHeight, bottom = barHeight)
                 val root = (route as? Route.Root)?.tab
+                if (route is Route.Reader) {
+                    ReaderView(container, route.ref, route.chapterUrl, route.visit) { chapter ->
+                        val current = stack.lastOrNull() as? Route.Reader
+                        if (current?.visit == route.visit && current.chapterUrl != chapter) {
+                            stack[stack.lastIndex] = current.copy(chapterUrl = chapter)
+                        }
+                    }
+                    return@rememberUpdatedState
+                }
                 ScreenFrame(
                     title = route.title(sessionModel.backendName),
                     titleTag = "title-${route.tag}",
@@ -263,21 +273,6 @@ fun KomaApp(container: AppContainer) {
                         route is Route.Title ->
                             TitleView(container, route.ref, contentPadding) {
                                 stack += Route.Reader(route.ref, it, UUID.randomUUID().toString())
-                            }
-                        route is Route.Reader ->
-                            ReaderView(
-                                container,
-                                route.ref,
-                                route.chapterUrl,
-                                route.visit,
-                                contentPadding,
-                            ) { chapter ->
-                                val current = stack.lastOrNull() as? Route.Reader
-                                if (
-                                    current?.visit == route.visit && current.chapterUrl != chapter
-                                ) {
-                                    stack[stack.lastIndex] = current.copy(chapterUrl = chapter)
-                                }
                             }
                         route is Route.Page || root == Tab.Settings ->
                             SettingsView(
@@ -362,6 +357,9 @@ fun KomaApp(container: AppContainer) {
                     }
                 }
             }
+        // The reader fills the screen, so the tabs slide away under it.
+        val reading = stacks.getValue(tab).lastOrNull() is Route.Reader
+        val tabsAway by animateFloatAsState(if (reading) 1f else 0f, motion.defaultSpatialSpec())
         Surface(Modifier.fillMaxSize().testTag("root")) {
             Box(Modifier.fillMaxSize()) {
                 NavDisplay(
@@ -377,19 +375,21 @@ fun KomaApp(container: AppContainer) {
                     },
                     onBack = back,
                 )
-                NavigationBar(
-                    tabs = Tab.entries,
-                    selected = tab,
-                    onSelect = {
-                        // Tapping a tab again leads back to its root.
-                        if (it == tab) stacks.getValue(it).popToRoot() else tab = it
-                    },
-                    hidden = { bars.hidden },
-                    modifier =
-                        Modifier.align(Alignment.BottomCenter).onSizeChanged {
-                            barHeight = with(density) { it.height.toDp() }
+                if (tabsAway < 1f) {
+                    NavigationBar(
+                        tabs = Tab.entries,
+                        selected = tab,
+                        onSelect = {
+                            // Tapping a tab again leads back to its root.
+                            if (it == tab) stacks.getValue(it).popToRoot() else tab = it
                         },
-                )
+                        hidden = { maxOf(bars.hidden, tabsAway) },
+                        modifier =
+                            Modifier.align(Alignment.BottomCenter).onSizeChanged {
+                                barHeight = with(density) { it.height.toDp() }
+                            },
+                    )
+                }
                 UpdateDialog(updateModel)
             }
         }

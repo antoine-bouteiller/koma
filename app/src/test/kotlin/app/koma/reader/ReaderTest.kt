@@ -331,7 +331,18 @@ class ReaderTest {
         current(2, 3)
         app.node("reader-pages").performTouchInput { click(center) }
         app.missing("reader-controls")
-        app.has("tab-library")
+    }
+
+    @Test
+    fun `the reader hides the header and tabs until it closes`() {
+        fixture("c1" to 1f)
+        pages("c1", 2)
+        open("c1")
+        app.missing("header")
+        app.missing("tabs")
+        app.back()
+        app.has("header")
+        app.has("tabs")
     }
 
     @Test
@@ -380,6 +391,7 @@ class ReaderTest {
         open("c1")
         next()
         assertEquals(1.0, app.work { app.container.library.effectiveProgress(ref).first() }, 0.0)
+        app.back()
         app.tap("tab-settings")
         app.tap("settings-account")
         app.tap("sign-out")
@@ -489,6 +501,7 @@ class ReaderTest {
         next()
         assertTrue(writes().isEmpty())
         assertEquals(4.5, app.work { app.container.library.effectiveProgress(ref).first() }, 0.0)
+        app.back()
         app.tap("tab-settings")
         app.tap("settings-account")
         app.tap("sign-out")
