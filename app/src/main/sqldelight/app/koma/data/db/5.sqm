@@ -1,2 +1,0 @@
-ALTER TABLE media_details ADD COLUMN color_cover TEXT;
-ALTER TABLE media_details ADD COLUMN color_seed INTEGER;

@@ -1,5 +1,6 @@
 package app.koma.data
 
+import androidx.paging.testing.asSnapshot
 import app.koma.data.mangabaka.MangaBakaBackend
 import app.koma.testing.BATCH
 import app.koma.testing.CHANGES
@@ -16,6 +17,8 @@ import app.koma.testing.upsert
 import eu.kanade.tachiyomi.source.model.SManga
 import java.io.IOException
 import java.time.Clock
+import java.time.ZoneOffset
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -117,7 +120,7 @@ class MergedSeriesTest {
                         sources.binding(old),
                         sources.excludedScanlators(old),
                     ) { card, entry, details, binding, excluded ->
-                        listOf(card?.ref, entry?.ref, details?.media?.ref, binding, excluded)
+                        listOf(card?.ref, entry?.entry?.ref, details?.media?.ref, binding, excluded)
                     }
                     .collect { seen += it }
             }
@@ -139,7 +142,7 @@ class MergedSeriesTest {
         sources.showScanlator(survivor, "Later", shown = false)
         runCurrent()
         assertEquals(setOf("Hidden", "Later"), seen.last().last())
-        assertEquals(ListStatus.Completed, library.entry(old).first()?.status)
+        assertEquals(ListStatus.Completed, library.entry(old).first()?.entry?.status)
         watching.cancel()
     }
 
@@ -206,7 +209,9 @@ class MergedSeriesTest {
         backend.file(survivor, ListStatus.Paused)
         library.sync()
         library.setStatus(old, ListStatus.Completed)
+        library.flush()
         library.setScore(old, 4.5)
+        library.flush()
         val manga =
             SManga.create().apply {
                 url = "/chosen"
@@ -216,14 +221,14 @@ class MergedSeriesTest {
         sources.showScanlator(old, "Hidden", shown = false)
         val details = media.loadDetails(old)
 
-        assertEquals(ListStatus.Completed, library.entry(survivor).first()?.status)
-        assertEquals(4.5, library.entry(survivor).first()?.score)
+        assertEquals(ListStatus.Completed, library.entry(survivor).first()?.entry?.status)
+        assertEquals(4.5, library.entry(survivor).first()?.entry?.score)
         assertEquals(survivor, details.media.ref)
         assertEquals(Binding(7, "/chosen", "Chosen"), sources.binding(survivor).first())
         assertEquals(setOf("Hidden"), sources.excludedScanlators(survivor).first())
         store.read {
             assertNull(libraryEntryQueries.entry(old.backend.name, old.id).executeAsOneOrNull())
-            assertNull(mediaDetailsQueries.one(old.backend.name, old.id).executeAsOneOrNull())
+            assertNull(mediaQueries.one(old.backend.name, old.id).executeAsOneOrNull())
             assertNull(bindingQueries.one(old.backend.name, old.id).executeAsOneOrNull())
             assertEquals(
                 emptyList<String>(),
@@ -245,7 +250,8 @@ class MergedSeriesTest {
             val store = memoryStore()
             val media = MediaRepository(store, backend)
             val library = LibraryRepository(store, backend, media, Clock.systemUTC())
-            val history = HistoryRepository(store, backend, media)
+            val history =
+                HistoryRepository(store, backend, media, { ZoneOffset.UTC }, Dispatchers.Unconfined)
             backend.file(old, ListStatus.Reading)
             library.sync()
             backend.reads += ReadEvent("event", old, 100, 1.0, 2.0)
@@ -260,7 +266,7 @@ class MergedSeriesTest {
             assertEquals(listOf(survivor), library.library.first().items.map { it.media.ref })
             assertEquals(
                 listOf("event" to survivor),
-                history.history.first().reads.map { it.id to it.media.ref },
+                history.history().asSnapshot().map { it.id to it.media.ref },
             )
             assertNull(
                 store.read { mediaQueries.one(old.backend.name, old.id).executeAsOneOrNull() }
@@ -274,10 +280,22 @@ class MergedSeriesTest {
                 listOf(false to false, true to false, false to true, true to true)) {
                 val network = FakeNetwork()
                 val backend = backend(network)
-                val store = memoryStore()
+                val driver = memoryDriver()
+                val store = memoryStore(driver)
                 val media = MediaRepository(store, backend)
                 val library = LibraryRepository(store, backend, media, Clock.systemUTC())
-                val history = HistoryRepository(store, backend, media)
+                val history =
+                    HistoryRepository(
+                        store,
+                        backend,
+                        media,
+                        { ZoneOffset.UTC },
+                        Dispatchers.Unconfined,
+                    )
+                driver.seedManga(1, 1, "/old", "Old binding")
+                driver.seedManga(2, 2, "/survivor", "Survivor binding")
+                driver.seedChapter(11, 1, "/old/c1")
+                driver.seedChapter(12, 2, "/survivor/c1")
                 network.answer(BATCH, 200, batch(series(245, "Duplicate"), series(234, "Survivor")))
                 network.answer(
                     CHANGES,
@@ -294,33 +312,42 @@ class MergedSeriesTest {
                 library.sync()
                 media.loadDetails(old)
                 store.write {
-                    readEventQueries.upsert("MangaBaka", "event", old.id, 100, 1.0, 2.0)
-                    bindingQueries.put("MangaBaka", old.id, 1, "/old", "Old binding")
-                    bindingQueries.unmatch("MangaBaka", old.id)
+                    historyRowQueries.put(
+                        "MangaBaka",
+                        "event",
+                        old.id,
+                        "1970-01-01",
+                        100,
+                        100,
+                        1.0,
+                        2.0,
+                        0,
+                    )
+                    if (conflict) bindingQueries.unmatch("MangaBaka", old.id)
+                    else bindingQueries.put("MangaBaka", old.id, 1)
                     excludedScanlatorQueries.hide("MangaBaka", old.id, "Old group")
-                    readerQueries.putOutbox("MangaBaka", old.id, 12.5, 100)
+                    pendingWriteQueries.put("MangaBaka", old.id, null, 12.5, 4.0, 1, 100)
                     readerQueries.putMode("MangaBaka", old.id, "LongStrip")
-                    readerQueries.putPosition("MangaBaka", old.id, 100, 1, "/old/c1", 3)
-                    cacheQueries.put(directionKey(old), "\"Rtl\"", 100)
+                    titleActivityQueries.ensure("MangaBaka", old.id)
+                    titleActivityQueries.raiseRead(100, "MangaBaka", old.id)
+                    titleActivityQueries.savePage(11, 3, "MangaBaka", old.id)
+                    mediaQueries.setDirection("Rtl", "MangaBaka", old.id)
                     if (conflict) {
-                        readerQueries.putOutbox("MangaBaka", survivor.id, 7.5, 50)
-                        readerQueries.putMode("MangaBaka", survivor.id, "PagedLtr")
-                        readerQueries.putPosition(
+                        pendingWriteQueries.put(
                             "MangaBaka",
                             survivor.id,
+                            "Paused",
+                            7.5,
+                            null,
+                            2,
                             50,
-                            2,
-                            "/survivor/c1",
-                            1,
                         )
-                        cacheQueries.put(directionKey(survivor), "null", 50)
-                        bindingQueries.put(
-                            "MangaBaka",
-                            survivor.id,
-                            2,
-                            "/survivor",
-                            "Survivor binding",
-                        )
+                        readerQueries.putMode("MangaBaka", survivor.id, "PagedLtr")
+                        titleActivityQueries.ensure("MangaBaka", survivor.id)
+                        titleActivityQueries.raiseRead(50, "MangaBaka", survivor.id)
+                        titleActivityQueries.savePage(12, 1, "MangaBaka", survivor.id)
+                        mediaQueries.setDirection("Unknown", "MangaBaka", survivor.id)
+                        bindingQueries.put("MangaBaka", survivor.id, 2)
                         excludedScanlatorQueries.hide("MangaBaka", survivor.id, "Survivor group")
                     }
                 }
@@ -347,28 +374,32 @@ class MergedSeriesTest {
                 library.sync()
 
                 assertEquals(listOf(survivor), library.library.first().items.map { it.media.ref })
-                val entry = library.entry(survivor).first()!!
-                assertEquals(if (conflict) ListStatus.Paused else ListStatus.Reading, entry.status)
-                assertEquals(if (conflict) 7.0 else if (changed) 19.0 else 12.0, entry.progress)
-                assertEquals(if (conflict) 3.0 else if (changed) 4.5 else 4.0, entry.score)
                 store.read {
+                    val entry =
+                        libraryEntryQueries.entry(survivor.backend.name, survivor.id).executeAsOne()
+                    assertEquals(
+                        if (conflict) ListStatus.Paused.name else ListStatus.Reading.name,
+                        entry.status,
+                    )
+                    assertEquals(if (conflict) 7.0 else if (changed) 19.0 else 12.0, entry.progress)
+                    assertEquals(if (conflict) 3.0 else if (changed) 4.5 else 4.0, entry.score)
                     assertNull(
                         libraryEntryQueries.entry(old.backend.name, old.id).executeAsOneOrNull()
                     )
                     assertNull(mediaQueries.one(old.backend.name, old.id).executeAsOneOrNull())
-                    assertNull(
-                        mediaDetailsQueries.one(old.backend.name, old.id).executeAsOneOrNull()
-                    )
                 }
-                assertEquals(listOf(survivor), history.history.first().reads.map { it.media.ref })
+                val overlay = library.entry(survivor).first()!!
+                assertEquals(true, overlay.pending)
+                assertEquals(
+                    maxOf(12.5, if (conflict) 7.0 else if (changed) 19.0 else 12.0),
+                    overlay.entry.progress ?: 0.0,
+                    0.0,
+                )
+                assertEquals(listOf(survivor), history.history().asSnapshot().map { it.media.ref })
                 store.read {
                     assertNull(bindingQueries.one("MangaBaka", old.id).executeAsOneOrNull())
                     val binding = bindingQueries.one("MangaBaka", survivor.id).executeAsOne()
                     assertEquals(if (conflict) "/survivor" else "/old", binding.manga_url)
-                    assertEquals(
-                        emptyList<String>(),
-                        bindingQueries.unmatched("MangaBaka").executeAsList(),
-                    )
                     assertEquals(
                         emptyList<String>(),
                         excludedScanlatorQueries.excluded("MangaBaka", old.id).executeAsList(),
@@ -380,28 +411,27 @@ class MergedSeriesTest {
                             .executeAsList()
                             .toSet(),
                     )
-                }
-                store.read {
-                    assertNull(readerQueries.outbox("MangaBaka", old.id).executeAsOneOrNull())
+                    assertNull(pendingWriteQueries.one("MangaBaka", old.id).executeAsOneOrNull())
+                    val pending = pendingWriteQueries.one("MangaBaka", survivor.id).executeAsOne()
                     assertEquals(
-                        if (conflict) 7.5 else 12.5,
-                        readerQueries.outbox("MangaBaka", survivor.id).executeAsOne(),
-                        0.0,
+                        Triple(if (conflict) "Paused" else null, 12.5, 4.0),
+                        Triple(pending.status, pending.progress, pending.score),
                     )
                     assertNull(readerQueries.mode("MangaBaka", old.id).executeAsOneOrNull())
                     assertEquals(
                         if (conflict) "PagedLtr" else "LongStrip",
                         readerQueries.mode("MangaBaka", survivor.id).executeAsOne(),
                     )
-                    assertNull(readerQueries.position("MangaBaka", old.id).executeAsOneOrNull())
+                    assertNull(titleActivityQueries.one("MangaBaka", old.id).executeAsOneOrNull())
+                    val activity = titleActivityQueries.one("MangaBaka", survivor.id).executeAsOne()
                     assertEquals(
-                        if (conflict) "/survivor/c1" else "/old/c1",
-                        readerQueries.position("MangaBaka", survivor.id).executeAsOne().chapter_url,
+                        if (conflict) 12L to 1L else 11L to 3L,
+                        activity.chapter to activity.page,
                     )
-                    assertNull(cacheQueries.one(directionKey(old)).executeAsOneOrNull())
+                    assertEquals(100L, activity.read_at)
                     assertEquals(
-                        if (conflict) "null" else null,
-                        cacheQueries.one(directionKey(survivor)).executeAsOneOrNull()?.json,
+                        if (conflict) "Unknown" else null,
+                        mediaQueries.one("MangaBaka", survivor.id).executeAsOne().direction,
                     )
                 }
                 assertEquals("after", store.meta("library_cursor"))

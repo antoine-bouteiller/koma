@@ -3,15 +3,22 @@ package app.koma.library
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import app.koma.data.BackendId
 import app.koma.data.ChapterUpdate
 import app.koma.data.FoundChapters
+import app.koma.data.ListStatus
+import app.koma.data.MediaRef
 import app.koma.data.UpdateStep
 import app.koma.source.CatalogSource
 import app.koma.testing.AppHarness
 import app.koma.testing.BATCH
 import app.koma.testing.CHANGES
+import app.koma.testing.COLLECTIONS
+import app.koma.testing.EVENTS
+import app.koma.testing.LIBRARY
 import app.koma.testing.SERIES
 import app.koma.testing.TEST_SOURCE
 import app.koma.testing.TestSource
@@ -19,6 +26,9 @@ import app.koma.testing.batch
 import app.koma.testing.changes
 import app.koma.testing.chapter
 import app.koma.testing.chapters
+import app.koma.testing.collections
+import app.koma.testing.event
+import app.koma.testing.events
 import app.koma.testing.fullSeries
 import app.koma.testing.mangas
 import app.koma.testing.series
@@ -26,6 +36,7 @@ import app.koma.testing.upsert
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +48,8 @@ private const val COMPLETED = "$TEST_SOURCE/manga/pluto"
 @RunWith(RobolectricTestRunner::class)
 class LibraryUpdateTest {
     @get:Rule val app = AppHarness()
+    private val readingEntry =
+        """{"data":{"series_id":1,"state":"reading","progress_chapter":null,"rating":null,"updated_at":""}}"""
 
     /** Solo Leveling, being read, and Pluto, completed, each found on the test source. */
     private fun library() {
@@ -49,6 +62,8 @@ class LibraryUpdateTest {
         app.network.answer("$CHANGES?limit=1000&cursor=c1", 200, changes("c1", false))
         app.network.answer(BATCH, 200, batch(series(1, "Solo Leveling"), series(2, "Pluto")))
         app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "Solo Leveling"))
+        app.network.answer("$LIBRARY/1", 200, readingEntry)
+        app.network.answer("$COLLECTIONS/1/collections", 200, collections())
         app.network.answer("$SERIES/2?schema=full", 200, fullSeries(2, "Pluto"))
         app.network.answer(
             "$TEST_SOURCE/search?q=Solo%20Leveling",
@@ -99,6 +114,49 @@ class LibraryUpdateTest {
 
         assertEquals(1, app.network.requested(CHANGES).size)
         assertEquals(1 to 1, fetched())
+    }
+
+    @Test
+    fun `a library pull sends queued changes before asking for the feed`() {
+        library()
+        app.network.fail("$LIBRARY/1")
+        app.launch()
+        app.work {
+            app.container.library.setStatus(
+                MediaRef(BackendId.MangaBaka, "1"),
+                ListStatus.Rereading,
+            )
+        }
+        app.awaitIdle()
+        app.network.answer(
+            "$LIBRARY/1",
+            200,
+            readingEntry,
+        )
+        val start = app.network.requests.size
+        pull()
+        val requests = app.network.requests.drop(start)
+        val patch = requests.indexOfFirst { it.method == "PATCH" && it.url == "$LIBRARY/1" }
+        val changes = requests.indexOfFirst { it.url.startsWith(CHANGES) }
+        assertTrue(
+            "PATCH should precede the changes request: $requests",
+            patch >= 0 && changes > patch,
+        )
+    }
+
+    @Test
+    fun `a library update warms History without fetching again when it opens`() {
+        library()
+        app.network.answer(
+            EVENTS,
+            200,
+            events(50, "first", false, event(91, 1, 0, 1, "2026-01-01T00:00:00Z")),
+        )
+        app.launch()
+        assertEquals(1, app.network.requested(EVENTS).size)
+        app.tap("tab-history")
+        app.compose.onNodeWithText("Solo Leveling").assertExists()
+        assertEquals(1, app.network.requested(EVENTS).size)
     }
 
     @Test

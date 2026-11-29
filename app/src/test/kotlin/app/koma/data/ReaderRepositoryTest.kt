@@ -8,23 +8,22 @@ import app.koma.testing.chapter
 import app.koma.testing.chapters
 import app.koma.testing.mangas
 import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
 import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import keiyoushi.source.SMangaUpdate
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class ReaderRepositoryTest {
     private val ref = MediaRef(BackendId.MangaBaka, "1")
@@ -34,6 +33,8 @@ class ReaderRepositoryTest {
     private val media = MediaRepository(store, backend)
     private val clock = Clock.fixed(Instant.ofEpochMilli(1_000), ZoneOffset.UTC)
     private val library = LibraryRepository(store, backend, media, clock)
+    private val source = ReaderFixtureSource()
+    private val sources = SourceRepository(store, listOf(CatalogSource(source)), clock)
     private val reader =
         ReaderRepository(
             store,
@@ -41,7 +42,7 @@ class ReaderRepositoryTest {
             media,
             clock,
             library,
-            SourceRepository(store, emptyList(), clock),
+            sources,
         )
 
     private fun reopened() =
@@ -51,23 +52,15 @@ class ReaderRepositoryTest {
             MediaRepository(store, backend),
             clock,
             library,
-            SourceRepository(store, emptyList(), clock),
+            sources,
         )
 
-    private val source = TestSource(key = 7L)
+    private suspend fun shown(ref: MediaRef, vararg listed: Pair<String, Float>) =
+        source.bind(sources, ref, *listed)
 
-    /** The chapters a title shows, newest first: each pair is a url and a number. */
-    private fun shown(vararg chapters: Pair<String, Float>): List<SChapter> =
-        chapters.map { (url, number) ->
-            SChapter.create().apply {
-                this.url = url
-                name = "Chapter $number"
-                chapter_number = number
-            }
-        }
-
-    private fun List<SChapter>.open(url: String, from: TestSource = source) =
-        ReaderChapter(from, first { it.url == url }, this)
+    private fun pending(ref: MediaRef) = store.read {
+        pendingWriteQueries.one(ref.backend.name, ref.id).executeAsOneOrNull()
+    }
 
     @Test
     fun `finishing follows a remote reopening instead of the stale cached completion`() = runTest {
@@ -76,23 +69,25 @@ class ReaderRepositoryTest {
         library.sync()
         fake.file(ref, ListStatus.Reading, score = 2.5, progress = 3.0)
         val session = reader.begin(ref)
-        val c4 = shown("/c4" to 4f, "/c3" to 3f).open("/c4")
+        shown(ref, "/c4" to 4f, "/c3" to 3f)
+        val c4 = reader.open(ref, "/c4")
         reader.savePosition(session, c4, 2)
         fake.calls.clear()
 
         reader.finish(session, c4)
+        library.flush()
 
         assertNull(reader.position(session, c4))
-        assertEquals(1, fake.calls.count { it == "entry(1)" })
+        assertEquals(2, fake.calls.count { it == "entry(1)" })
         assertEquals(1, fake.calls.count { it == "updateEntry(1, Reading, progress=4.0)" })
         val remote = fake.entry(ref)!!
         assertEquals(ListStatus.Reading, remote.status)
         assertEquals(4.0, remote.progress)
         val local = library.entry(ref).first()!!
-        assertEquals(ListStatus.Reading, local.status)
-        assertEquals(4.0, local.progress)
-        assertEquals(2.5, local.score)
-        assertNull(store.read { readerQueries.outbox("MangaBaka", "1").executeAsOneOrNull() })
+        assertEquals(ListStatus.Reading, local.entry.status)
+        assertEquals(4.0, local.entry.progress)
+        assertEquals(2.5, local.entry.score)
+        assertFalse(local.pending)
     }
 
     @Test
@@ -115,45 +110,54 @@ class ReaderRepositoryTest {
             fake.calls.clear()
             for ((index, case) in cases.withIndex()) {
                 val ref = MediaRef(BackendId.MangaBaka, "t$index")
-                reader.finish(reader.begin(ref), shown("/c1" to case.number).open("/c1"))
-                assertNull(
-                    store.read { readerQueries.outbox("MangaBaka", ref.id).executeAsOneOrNull() }
-                )
+                shown(ref, "/c1" to case.number)
+                reader.finish(reader.begin(ref), reader.open(ref, "/c1"))
+                if (case.status != ListStatus.Completed) assertNull(pending(ref))
             }
-            assertEquals(1, fake.calls.count { it == "entry(t3)" })
+            library.flush()
+            for ((index, _) in cases.withIndex()) {
+                assertNull(pending(MediaRef(BackendId.MangaBaka, "t$index")))
+            }
+            assertEquals(listOf("entry(t3)"), fake.calls.filter { it.startsWith("entry(") })
             assertEquals(
                 0,
                 fake.calls.count { it.startsWith("addEntry(") || it.startsWith("updateEntry(") },
             )
             val completed = MediaRef(BackendId.MangaBaka, "t3")
             assertEquals(ListStatus.Completed, fake.entry(completed)?.status)
-            assertEquals(3.0, library.entry(completed).first()?.progress)
+            assertEquals(3.0, library.entry(completed).first()?.entry?.progress)
         }
 
     @Test
-    fun `finishing forgets the position and queues the decimal number before the network answers`() =
+    fun `finishing clears a saved page and keeps the decimal progress pending before a flush`() =
         runTest {
             val ref = fake.add("1", "Title")
             val session = reader.begin(ref)
-            val c1 = shown("/c1" to 10.1f).open("/c1")
+            shown(ref, "/c1" to 10.1f)
+            val c1 = reader.open(ref, "/c1")
             reader.savePosition(session, c1, 2)
-            val answer = fake.hold("entry")
-            val finishing = launch { reader.finish(session, c1) }
-            runCurrent()
-            assertNull(reader.position(session, c1))
-            assertEquals(10.1, library.effectiveProgress(ref).first(), 0.0)
-            assertNull(library.entry(ref).first())
-            answer.complete(Unit)
-            finishing.join()
+            assertEquals(2, reader.position(session, c1))
+
+            reader.finish(session, c1)
+
+            assertNull(reader.savedPage(ref).first())
+            val local = library.entry(ref).first()!!
+            assertEquals(10.1, local.entry.progress)
+            assertTrue(local.pending)
+            assertTrue(fake.calls.isEmpty())
+
+            library.flush()
             assertEquals(10.1, fake.entry(ref)?.progress)
-            assertEquals(ListStatus.Reading, library.entry(ref).first()?.status)
+            val confirmed = library.entry(ref).first()!!
+            assertEquals(ListStatus.Reading, confirmed.entry.status)
+            assertFalse(confirmed.pending)
         }
 
     @Test
     fun `the next chapter keeps the page last shown, the first page included`() = runTest {
         val session = reader.begin(ref)
-        val chapters = shown("/c2" to 2f, "/c1" to 1f)
-        val c1 = chapters.open("/c1")
+        shown(ref, "/c2" to 2f, "/c1" to 1f)
+        val c1 = reader.open(ref, "/c1")
         assertNull(reader.position(session, c1))
 
         reader.savePosition(session, c1, 0)
@@ -161,8 +165,8 @@ class ReaderRepositoryTest {
 
         reader.savePosition(session, c1, 2)
         assertEquals(2, reader.position(session, c1))
-        assertNull(reader.position(session, chapters.open("/c1", TestSource(key = 8L))))
-        assertNull(reader.position(session, chapters.open("/c2")))
+        assertNull(reader.position(session, c1.copy(source = TestSource(key = 8L))))
+        assertNull(reader.position(session, reader.open(ref, "/c2")))
     }
 
     @Test
@@ -172,23 +176,25 @@ class ReaderRepositoryTest {
             fake.file(ref, ListStatus.Reading, progress = 1.0)
             library.sync()
             val session = reader.begin(ref)
-            val chapters = shown("/c3" to 3f, "/c2" to 2f, "/c1" to 1f, "/extra" to -1f)
+            shown(ref, "/c3" to 3f, "/c2" to 2f, "/c1" to 1f, "/extra" to -1f)
+            val c1 = reader.open(ref, "/c1")
+            val extra = reader.open(ref, "/extra")
+            val c3 = reader.open(ref, "/c3")
+            val c2 = reader.open(ref, "/c2")
 
-            reader.savePosition(session, chapters.open("/c1"), 2)
-            reader.savePosition(session, chapters.open("/extra"), 2)
-            reader.savePosition(session, chapters.open("/c3"), 2)
-            assertNull(reader.position(session, chapters.open("/c1")))
-            assertNull(reader.position(session, chapters.open("/extra")))
-            assertNull(reader.position(session, chapters.open("/c3")))
+            for (chapter in listOf(c1, extra, c3)) {
+                reader.savePosition(session, chapter, 2)
+                assertNull(reader.position(session, chapter))
+            }
 
-            reader.savePosition(session, chapters.open("/c2"), 1)
-            reader.finish(session, chapters.open("/c1"))
-            reader.finish(session, chapters.open("/extra"))
-            assertEquals(1, reader.position(session, chapters.open("/c2")))
+            reader.savePosition(session, c2, 1)
+            reader.finish(session, c1)
+            reader.finish(session, extra)
+            assertEquals(1, reader.position(session, c2))
 
             fake.file(ref, ListStatus.Reading, progress = 2.0)
             library.sync()
-            assertNull(reader.position(session, chapters.open("/c2")))
+            assertNull(reader.position(session, c2))
         }
 
     @Test
@@ -198,24 +204,21 @@ class ReaderRepositoryTest {
             titles.forEach { fake.file(it, ListStatus.Reading, progress = 1.0) }
             library.sync()
             store.write {
-                readEventQueries.upsert("MangaBaka", "e1", "1", 2_000, 0.0, 1.0)
-                readEventQueries.upsert("MangaBaka", "e2", "2", 500, 0.0, 1.0)
+                titleActivityQueries.ensure("MangaBaka", "1")
+                titleActivityQueries.raiseRead(2_000, "MangaBaka", "1")
+                titleActivityQueries.ensure("MangaBaka", "2")
+                titleActivityQueries.raiseRead(500, "MangaBaka", "2")
             }
-            val chapters = shown("/c2" to 2f, "/c1" to 1f)
-            val later =
-                ReaderRepository(
-                    store,
-                    backend,
-                    media,
-                    Clock.fixed(Instant.ofEpochMilli(1_500), ZoneOffset.UTC),
-                    library,
-                    SourceRepository(store, emptyList(), clock),
-                )
+            titles.drop(2).forEach { shown(it, "/c2" to 2f, "/c1" to 1f) }
+            val laterClock = Clock.fixed(Instant.ofEpochMilli(1_500), ZoneOffset.UTC)
+            val laterLibrary = LibraryRepository(store, backend, media, laterClock)
+            val later = ReaderRepository(store, backend, media, laterClock, laterLibrary, sources)
 
-            reader.savePosition(reader.begin(titles[2]), chapters.open("/c2"), 0)
-            later.finish(later.begin(titles[3]), chapters.open("/c2"))
-            reader.savePosition(reader.begin(titles[4]), chapters.open("/c1"), 0)
-            reader.finish(reader.begin(titles[4]), chapters.open("/c1"))
+            reader.savePosition(reader.begin(titles[2]), reader.open(titles[2], "/c2"), 0)
+            later.finish(later.begin(titles[3]), later.open(titles[3], "/c2"))
+            val read = reader.open(titles[4], "/c1")
+            reader.savePosition(reader.begin(titles[4]), read, 0)
+            reader.finish(reader.begin(titles[4]), read)
 
             assertEquals(
                 listOf("1", "4", "3", "2", "5"),
@@ -226,7 +229,8 @@ class ReaderRepositoryTest {
     @Test
     fun `a session from before a sign-out neither reads nor changes the next person's positions`() =
         runTest {
-            val c1 = shown("/c1" to 5f).open("/c1")
+            shown(ref, "/c1" to 5f)
+            val c1 = reader.open(ref, "/c1")
             val before = reader.begin(ref)
             reader.savePosition(before, c1, 2)
             store.clearUserData()
@@ -237,7 +241,7 @@ class ReaderRepositoryTest {
             reader.finish(before, c1)
 
             assertEquals(emptyList<String>(), fake.calls)
-            assertEquals(0.0, library.effectiveProgress(ref).first(), 0.0)
+            assertNull(library.entry(ref).first())
             assertNull(reader.position(before, c1))
             assertEquals(1, reader.position(after, c1))
         }
@@ -245,7 +249,8 @@ class ReaderRepositoryTest {
     @Test
     fun `a page before the first is refused`() = runTest {
         val session = reader.begin(ref)
-        val c1 = shown("/c1" to 1f).open("/c1")
+        shown(ref, "/c1" to 1f)
+        val c1 = reader.open(ref, "/c1")
         val refusal = runCatching { reader.savePosition(session, c1, -1) }.exceptionOrNull()
         assertTrue(refusal is IllegalArgumentException)
         assertNull(reader.position(session, c1))
@@ -328,7 +333,7 @@ class ReaderRepositoryTest {
         backend.failure = IOException("Collections are down.")
 
         assertEquals(ReadingMode.PagedLtr, reader.mode(title))
-        assertNull(store.read { cacheQueries.one(directionKey(title)).executeAsOneOrNull() })
+        assertNull(store.read { mediaQueries.one("MangaBaka", title.id).executeAsOne().direction })
 
         backend.failure = null
         assertEquals(ReadingMode.PagedRtl, reader.mode(title))
@@ -345,7 +350,8 @@ class ReaderRepositoryTest {
     fun `an unreadable cached direction is asked again`() = runTest {
         val title = fake.add("1", "Berserk", kind = Kind.Manhwa)
         backend.directions[title] = ReadingDirection.Rtl
-        store.write { cacheQueries.put(directionKey(title), "sideways", 1) }
+        media.cache(listOf(title))
+        store.write { mediaQueries.setDirection("sideways", title.backend.name, title.id) }
 
         assertEquals(ReadingMode.PagedRtl, reader.mode(title))
         assertEquals(listOf(title), backend.reads)
@@ -364,6 +370,34 @@ class ReaderRepositoryTest {
         assertEquals(listOf(survivor), backend.reads)
         assertEquals(ReadingMode.LongStrip, reader.mode(survivor))
     }
+}
+
+/** A source list available without network transport, stored through the real source repository. */
+internal class ReaderFixtureSource : TestSource(key = 7L) {
+    private val lists = mutableMapOf<String, List<SChapter>>()
+
+    suspend fun bind(sources: SourceRepository, ref: MediaRef, vararg listed: Pair<String, Float>) {
+        val manga =
+            SManga.create().apply {
+                url = "m-${ref.id}"
+                title = "Title ${ref.id}"
+            }
+        lists[manga.url] = listed.map { (url, number) ->
+            SChapter.create().apply {
+                this.url = url
+                name = "Chapter $number"
+                chapter_number = number
+            }
+        }
+        sources.bind(ref, Candidate(id, name, manga))
+    }
+
+    override suspend fun fetchMangaUpdate(
+        manga: SManga,
+        chapters: List<SChapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+    ): SMangaUpdate = SMangaUpdate(manga, lists.getValue(manga.url))
 }
 
 /** A [FakeBackend] that also answers long strips and reading directions, which it cannot hold. */

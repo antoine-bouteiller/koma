@@ -1,5 +1,6 @@
 package app.koma.library
 
+import app.koma.data.Badge
 import app.koma.data.Kind
 import app.koma.data.Library
 import app.koma.data.ListStatus
@@ -31,12 +32,7 @@ private val SHELVES =
     )
 
 /** Each shelf of [library], in its order, without novels. */
-fun shelves(
-    library: Library,
-    unread: Map<MediaRef, Int>,
-    unmatched: Set<MediaRef>,
-    next: Map<MediaRef, String>,
-): List<Shelf> {
+fun shelves(library: Library, badges: Map<MediaRef, Badge>): List<Shelf> {
     val shown = library.items.filter { it.media.kind != Kind.Novel }
     return SHELVES.map { rule ->
         Shelf(
@@ -45,13 +41,14 @@ fun shelves(
             shown
                 .filter { it.status in rule.statuses }
                 .map {
+                    val badge = badges[it.media.ref]
                     Manga(
                         it.media.ref,
                         it.media.title,
                         it.media.cover,
-                        unread[it.media.ref] ?: 0,
-                        it.media.ref in unmatched,
-                        next[it.media.ref],
+                        badge?.unread ?: 0,
+                        badge?.unmatched ?: false,
+                        badge?.next,
                     )
                 },
         )
@@ -71,17 +68,14 @@ sealed interface LibraryState {
 
 fun libraryState(
     library: Library,
-    unread: Map<MediaRef, Int>,
-    unmatched: Set<MediaRef>,
-    next: Map<MediaRef, String>,
+    badges: Map<MediaRef, Badge>,
     syncing: Boolean,
     failed: Boolean,
 ): LibraryState =
     when {
         !library.synced && failed -> LibraryState.Failed
         !library.synced -> LibraryState.Loading
-        else ->
-            LibraryState.Shelves(shelves(library, unread, unmatched, next), refreshing = syncing)
+        else -> LibraryState.Shelves(shelves(library, badges), refreshing = syncing)
     }
 
 /** An empty shelf's title and what will show up there. */

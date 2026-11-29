@@ -1,7 +1,10 @@
 package app.koma.history
 
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import app.koma.testing.AppHarness
 import app.koma.testing.BATCH
 import app.koma.testing.CHANGES
@@ -83,38 +86,45 @@ class HistoryTest {
     }
 
     @Test
-    fun `the history loads older pages and extends a chain across them`() {
+    fun `scrolling requests the next page and extends the boundary run`() {
         signedInWithEmptyLibrary()
+        fun reads(firstId: Int, firstSeries: Int) =
+            Array(50) { offset ->
+                val id = firstId - offset
+                val series = if (offset % 2 == 0) firstSeries else 3 - firstSeries
+                event(id, series, id - 1, id, app.epoch.minusSeconds((151L - id) * 60).toString())
+            }
+        val older = "$RECENT_EVENTS&cursor=older"
+        app.network.answer(RECENT_EVENTS, 200, events(50, "older", true, *reads(150, 2)))
+        app.network.answer(older, 200, events(50, "oldest", true, *reads(100, 1)))
         app.network.answer(
-            RECENT_EVENTS,
+            "$RECENT_EVENTS&cursor=oldest",
             200,
-            events(50, "older", true, event(6, 1, 14, 15, "2026-01-01T10:00:00.000Z")),
-        )
-        app.network.answer(
-            "$RECENT_EVENTS&cursor=older",
-            200,
-            events(
-                50,
-                "end",
-                false,
-                event(5, 1, 13, 14, "2026-01-01T09:30:00.000Z"),
-                event(3, 2, 4, 5, "2026-01-01T08:00:00.000Z"),
-            ),
+            events(50, "end", false, *reads(50, 1)),
         )
         app.launch()
         app.tap("tab-history")
-        app.text("history-chapters-6", "Ch. 14–15 · 10:00 AM")
-        app.text("history-chapters-3", "Ch. 5 · 8:00 AM")
+        app.has("history-150")
+        assertEquals(listOf(RECENT_EVENTS), app.network.requested(EVENTS))
+
+        repeat(15) {
+            if (app.network.requested(EVENTS).size == 1) {
+                app.node("history").performTouchInput {
+                    swipeUp(bottom - height / 4, top + height / 4)
+                }
+                app.awaitIdle()
+            }
+        }
+        assertEquals(listOf(RECENT_EVENTS, older), app.network.requested(EVENTS))
+        app.node("history").performScrollToNode(hasTestTag("history-101"))
+        app.text("history-chapters-101", "Ch. 100–101 · 11:10 AM")
+        app.missing("history-100")
         app.missing("history-more-loading")
-        // No page is left to ask for.
-        assertEquals(
-            listOf(RECENT_EVENTS, "$RECENT_EVENTS&cursor=older"),
-            app.network.requested(RECENT_EVENTS),
-        )
+        assertEquals(listOf(RECENT_EVENTS, older), app.network.requested(EVENTS))
     }
 
     @Test
-    fun `a stored history opens offline and asks for newer events only when pulled`() {
+    fun `stored history opens offline and a History pull replaces only History`() {
         signedInWithEmptyLibrary()
         app.network.answer(
             RECENT_EVENTS,
@@ -124,8 +134,7 @@ class HistoryTest {
         app.launch()
         app.tap("tab-history")
         app.text("history-chapters-6", "Ch. 15 · 10:00 AM")
-        app.network.fail(RECENT_EVENTS)
-        app.network.fail("$EVENTS?event_type=progress_update&created_at_lower")
+        app.network.answer(RECENT_EVENTS, 500, "{}")
         app.tap("tab-library")
         app.tap("tab-history")
         app.reload()
@@ -134,22 +143,22 @@ class HistoryTest {
         app.missing("history-retry")
         assertEquals(1, app.network.requested(EVENTS).size)
 
-        val newer =
-            "$EVENTS?event_type=progress_update&created_at_lower=2026-01-01T10:00:00Z&limit=250"
+        val beforePull = app.network.requests.size
+        app.node("history").performTouchInput { swipeDown(top + height / 4, bottom) }
+        app.text("history-chapters-6", "Ch. 15 · 10:00 AM")
+
         app.network.answer(
-            newer,
+            RECENT_EVENTS,
             200,
-            events(
-                250,
-                "now",
-                false,
-                event(8, 2, 5, 6, "2026-01-01T11:00:00.000Z"),
-                event(6, 1, 14, 15, "2026-01-01T10:00:00.000Z"),
-            ),
+            events(50, "now", false, event(8, 1, 5, 6, "2026-01-01T11:00:00.000Z")),
         )
         app.node("history").performTouchInput { swipeDown(top + height / 4, bottom) }
         app.text("history-chapters-8", "Ch. 6 · 11:00 AM")
-        assertEquals(1, app.network.requested(newer).size)
+        app.missing("history-6")
+        assertEquals(
+            List(2) { RECENT_EVENTS },
+            app.network.requests.drop(beforePull).map { it.url },
+        )
     }
 
     @Test

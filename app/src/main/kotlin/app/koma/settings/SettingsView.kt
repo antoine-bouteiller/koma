@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -44,10 +46,34 @@ fun SettingsView(
     account: Account,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
+    pendingSignOut: Int?,
+    onCancelSignOut: () -> Unit,
+    onConfirmSignOut: () -> Unit,
     onLoadUserName: () -> Unit,
     contentPadding: PaddingValues,
 ) {
     LaunchedEffect(account.signedIn) { if (account.signedIn) onLoadUserName() }
+    if (page == SettingsPage.Account && account.signedIn && pendingSignOut != null) {
+        val changes = if (pendingSignOut == 1) "1 title has" else "$pendingSignOut titles have"
+        AlertDialog(
+            onDismissRequest = onCancelSignOut,
+            title = { Text("Sign out?") },
+            text = {
+                Text(
+                    "$changes unsent changes. Signing out will discard them.",
+                    Modifier.testTag("unsent-changes-count"),
+                )
+            },
+            dismissButton = {
+                TextButton(onCancelSignOut, Modifier.testTag("cancel-sign-out")) { Text("Cancel") }
+            },
+            confirmButton = {
+                TextButton(onConfirmSignOut, Modifier.testTag("confirm-sign-out")) {
+                    Text("Sign out")
+                }
+            },
+        )
+    }
     SettingsColumn(contentPadding, page?.route ?: "settings") {
         when (page) {
             null -> SettingsRoot(account, onOpen)

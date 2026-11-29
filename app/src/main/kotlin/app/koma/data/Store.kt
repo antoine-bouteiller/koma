@@ -35,17 +35,14 @@ class Store(private val db: KomaDatabase, private val context: CoroutineContext)
 
     fun meta(key: String): String? = db.metaQueries.value(key).executeAsOneOrNull()
 
-    /**
-     * Forgets the signed-in person's library, history, found chapters, queued progress, and last
-     * reads with their chapter positions.
-     */
+    /** Forgets the signed-in person's data and invalidates in-flight writes. */
     suspend fun clearUserData() = write {
         generation++
         libraryEntryQueries.clear()
-        readEventQueries.clear()
+        historyRowQueries.clear()
         chapterQueries.clearUpdates()
-        readerQueries.clearOutbox()
-        readerQueries.clearPositions()
+        pendingWriteQueries.clear()
+        titleActivityQueries.clear()
         metaQueries.clear()
     }
 

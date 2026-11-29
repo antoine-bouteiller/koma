@@ -6,22 +6,29 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import app.koma.source.CatalogSource
 import app.koma.testing.AppHarness
 import app.koma.testing.FakeBackend
+import app.koma.testing.TestSource
 import app.koma.testing.readerChapter
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
 import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import keiyoushi.source.SMangaUpdate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -44,19 +51,19 @@ class ProgressOutboxTest {
     fun `an empty or signed-out flush and stale queue generation make no backend calls`() =
         runTest {
             val ref = fake.add("1", "Title")
-            library.flushProgress()
+            library.flush()
             fake.signOut()
             library.queueProgress(ref, 4.5, store.generation)
             assertNull(queued(ref))
-            store.write { readerQueries.putOutbox("MangaBaka", "1", 4.5, 0) }
-            library.flushProgress()
+            store.write { pendingWriteQueries.put("MangaBaka", "1", null, 4.5, null, 1, 0) }
+            library.flush()
             assertEquals(4.5, queued(ref))
             val before = store.generation
             val account = AccountRepository(store, backend)
             account.signOut()
             account.signIn()
             library.queueProgress(ref, 4.5, before)
-            library.flushProgress()
+            library.flush()
             assertNull(queued(ref))
             assertEquals(emptyList<String>(), fake.calls)
         }
@@ -64,49 +71,98 @@ class ProgressOutboxTest {
     @Test
     fun `a flush waiting on the mutex retains its original account generation`() = runTest {
         val ref = fake.add("1", "Title")
+        fake.file(ref, ListStatus.Reading, progress = 4.5)
+        library.queueProgress(ref, 4.5, store.generation)
         val answer = fake.hold("entry")
-        val first = launch { library.queueProgress(ref, 4.5, store.generation) }
+        val first = launch { library.flush() }
         runCurrent()
-        val waiting = launch { library.flushProgress() }
+        val waiting = launch { library.flush() }
         runCurrent()
         val account = AccountRepository(store, backend)
         account.signOut()
         account.signIn()
-        store.write { readerQueries.putOutbox("MangaBaka", "1", 5.0, 99) }
+        library.queueProgress(ref, 5.0, store.generation)
         answer.complete(Unit)
         first.join()
         waiting.join()
         assertEquals(listOf("entry(1)"), fake.calls)
         assertEquals(5.0, queued(ref))
-        assertNull(library.entry(ref).first())
+        assertNull(confirmed(ref))
     }
 
     @Test
-    fun `each failed stage keeps its row while independent titles flush and recovery retries`() =
+    fun `a refused status does not discard a rating queued while that write was in flight`() =
+        runTest {
+            val ref = fake.add("1", "Title")
+            fake.file(ref, ListStatus.Reading)
+            val started = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            val refusing =
+                object : Backend by fake {
+                    override suspend fun updateEntry(
+                        ref: MediaRef,
+                        status: ListStatus?,
+                        progress: Double?,
+                        score: Double?,
+                    ) {
+                        if (status == ListStatus.Dropped) {
+                            started.complete(Unit)
+                            reply.await()
+                            throw RejectedWriteException("Status refused")
+                        }
+                        fake.updateEntry(ref, status, progress, score)
+                    }
+                }
+            val library =
+                LibraryRepository(store, refusing, MediaRepository(store, refusing), clock)
+            library.setStatus(ref, ListStatus.Dropped)
+            val flush = launch { library.flush() }
+            started.await()
+            library.setScore(ref, 4.0)
+            reply.complete(Unit)
+            flush.join()
+            val entry = checkNotNull(library.entry(ref).first())
+            assertEquals(ListStatus.Reading, entry.entry.status)
+            assertEquals(4.0, entry.entry.score)
+            assertFalse(entry.pending)
+        }
+
+    @Test
+    fun `an IOException at any write stage stops the flush and recovery retries the queued titles`() =
         runTest {
             for ((index, phase) in
-                listOf("entry", "details", "media", "addEntry", "updateEntry").withIndex()) {
+                listOf("entry", "details", "addEntry", "updateEntry", "readback").withIndex()) {
                 val broken = fake.add("broken$index", "Broken")
                 val healthy = fake.add("healthy$index", "Healthy")
                 if (phase == "updateEntry")
                     fake.file(broken, ListStatus.Planning, score = 3.5, progress = 4.0)
                 backend.failures[broken] = phase
                 store.write {
-                    readerQueries.putOutbox("MangaBaka", broken.id, 4.5, 0)
-                    readerQueries.putOutbox("MangaBaka", healthy.id, 4.5, 1)
+                    pendingWriteQueries.put("MangaBaka", broken.id, null, 4.5, null, 1, 0)
+                    pendingWriteQueries.put("MangaBaka", healthy.id, null, 4.5, null, 1, 1)
                 }
-                library.flushProgress()
-                assertEquals("failed $phase", 4.5, queued(broken))
-                assertNull(library.entry(broken).first())
-                assertNull(queued(healthy))
-                assertEquals(4.5, fake.entry(healthy)?.progress)
+                fake.calls.clear()
+
+                val result = runCatching { library.flush() }
+                assertTrue("failed $phase", result.exceptionOrNull() is IOException)
+                assertEquals("pending $phase", 4.5, queued(broken))
+                assertNull(confirmed(broken))
+                assertEquals(4.5, library.entry(broken).first()?.entry?.progress)
+                assertEquals(4.5, queued(healthy))
+                assertFalse(fake.calls.contains("entry(${healthy.id})"))
+
                 backend.failures.clear()
-                library.flushProgress()
+                library.flush()
                 assertNull(queued(broken))
+                assertNull(queued(healthy))
+                if (phase == "readback") {
+                    assertEquals(1, fake.calls.count { it.startsWith("addEntry(${broken.id},") })
+                }
+                assertEquals(4.5, fake.entry(healthy)?.progress)
                 assertEquals(4.5, fake.entry(broken)?.progress)
                 assertEquals(
                     if (phase == "updateEntry") 3.5 else null,
-                    library.entry(broken).first()?.score,
+                    library.entry(broken).first()?.entry?.score,
                 )
             }
         }
@@ -116,11 +172,11 @@ class ProgressOutboxTest {
         val first = fake.add("1", "First")
         val second = fake.add("2", "Second")
         store.write {
-            readerQueries.putOutbox("MangaBaka", "1", 4.5, 0)
-            readerQueries.putOutbox("MangaBaka", "2", 5.0, 1)
+            pendingWriteQueries.put("MangaBaka", "1", null, 4.5, null, 1, 0)
+            pendingWriteQueries.put("MangaBaka", "2", null, 5.0, null, 1, 1)
         }
         val answer = fake.hold("entry")
-        val flushing = launch { library.flushProgress() }
+        val flushing = launch { library.flush() }
         runCurrent()
         flushing.cancel()
         flushing.join()
@@ -129,7 +185,7 @@ class ProgressOutboxTest {
         assertEquals(4.5, queued(first))
         assertEquals(5.0, queued(second))
         answer.complete(Unit)
-        library.flushProgress()
+        library.flush()
         assertNull(queued(first))
         assertNull(queued(second))
         assertEquals(5.0, fake.entry(second)?.progress)
@@ -139,7 +195,7 @@ class ProgressOutboxTest {
     fun `a merge during a flush never resurrects the old id or defeats the survivor's queued value`() =
         runTest {
             for ((index, phase) in
-                listOf("entry", "details", "media", "acknowledgement").withIndex()) {
+                listOf("entry", "details", "acknowledgement", "readback").withIndex()) {
                 val old = fake.add("old$index", "Old")
                 val survivor = fake.add("new$index", "Survivor")
                 fake.file(old, ListStatus.Reading, progress = 1.0)
@@ -147,43 +203,40 @@ class ProgressOutboxTest {
                 store.write {
                     libraryEntryQueries.upsert("MangaBaka", survivor.id, "Reading", 2.0, 3.5, 0)
                 }
-                val release =
-                    when (phase) {
-                        "entry",
-                        "details" -> fake.hold(phase)
-                        "media" -> CompletableDeferred<Unit>().also { backend.mediaReply = it }
-                        else -> CompletableDeferred<Unit>().also { backend.progressAck = it }
-                    }
+                library.queueProgress(old, 4.5, store.generation)
+                val release = hold(phase)
                 fake.calls.clear()
-                val finishing = launch { library.queueProgress(old, 4.5, store.generation) }
+                val finishing = async { runCatching { library.flush() } }
                 runCurrent()
+
+                val survivorHasProgress = index % 2 == 0
+                // Keep the survivor's row observable before letting a later flush send it.
+                backend.failures[survivor] = "entry"
                 store.write {
-                    if (index % 2 == 0) readerQueries.putOutbox("MangaBaka", survivor.id, 3.0, 9)
+                    if (survivorHasProgress) {
+                        pendingWriteQueries.put("MangaBaka", survivor.id, null, 5.0, null, 1, 9)
+                    }
                     replaceMedia(old, survivor)
                 }
-                val expected = if (index % 2 == 0) 3.0 else 4.5
+                val expected = if (survivorHasProgress) 5.0 else 4.5
                 release.complete(Unit)
-                finishing.join()
+                val result = finishing.await()
+                assertTrue(result.isSuccess || result.exceptionOrNull() is IOException)
                 assertEquals(
                     "old writes $phase",
-                    if (phase == "acknowledgement") 1 else 0,
+                    if (phase == "acknowledgement" || phase == "readback") 1 else 0,
                     fake.calls.count { it.startsWith("updateEntry(${old.id},") },
                 )
-                assertNull(
-                    store.read {
-                        libraryEntryQueries.entry("MangaBaka", old.id).executeAsOneOrNull()
-                    }
-                )
+                assertNull(confirmed(old))
                 assertNull(queued(old))
                 assertEquals("survivor $phase", expected, queued(survivor))
-                backend.mediaReply = null
-                backend.progressAck = null
 
-                library.flushProgress()
+                backend.failures.clear()
+                library.flush()
                 assertEquals(expected, fake.entry(survivor)?.progress)
                 assertNull(queued(survivor))
-                assertEquals(expected, library.effectiveProgress(old).first(), 0.0)
-                assertEquals(3.5, library.entry(old).first()?.score)
+                assertEquals(expected, library.entry(old).first()?.entry?.progress)
+                assertEquals(3.5, library.entry(old).first()?.entry?.score)
                 store.clearUserData()
             }
         }
@@ -195,10 +248,12 @@ class ProgressOutboxTest {
             fake.file(ref, ListStatus.Reading, progress = 4.0)
             library.sync()
             fake.calls.clear()
+            library.queueProgress(ref, 4.5, store.generation)
             val answer = fake.hold("entry")
-            val first = launch { library.queueProgress(ref, 4.5, store.generation) }
+            val first = launch { library.flush() }
             runCurrent()
-            val second = launch { library.queueProgress(ref, 5.0, store.generation) }
+            library.queueProgress(ref, 5.0, store.generation)
+            val second = launch { library.flush() }
             runCurrent()
             library.queueProgress(ref, 4.6, store.generation)
             assertEquals(5.0, queued(ref))
@@ -208,7 +263,7 @@ class ProgressOutboxTest {
             first.join()
             second.join()
             assertEquals(5.0, fake.entry(ref)?.progress)
-            assertEquals(5.0, library.entry(ref).first()?.progress)
+            assertEquals(5.0, library.entry(ref).first()?.entry?.progress)
             assertNull(queued(ref))
         }
 
@@ -216,18 +271,13 @@ class ProgressOutboxTest {
     fun `sign-out at each suspension stops the old flush from writing or deleting the next account's queue`() =
         runTest {
             val account = AccountRepository(store, backend)
-            for (phase in listOf("entry", "details", "media", "acknowledgement")) {
+            for (phase in listOf("entry", "details", "acknowledgement", "readback")) {
                 val ref = fake.add(phase, "Title $phase")
                 fake.file(ref, ListStatus.Reading, progress = 4.0)
-                val release =
-                    when (phase) {
-                        "entry",
-                        "details" -> fake.hold(phase)
-                        "media" -> CompletableDeferred<Unit>().also { backend.mediaReply = it }
-                        else -> CompletableDeferred<Unit>().also { backend.progressAck = it }
-                    }
+                library.queueProgress(ref, 4.5, store.generation)
+                val release = hold(phase)
                 fake.calls.clear()
-                val finishing = launch { library.queueProgress(ref, 4.5, store.generation) }
+                val finishing = launch { library.flush() }
                 runCurrent()
                 assertEquals(4.5, queued(ref))
                 account.signOut()
@@ -235,94 +285,82 @@ class ProgressOutboxTest {
                 fake.file(ref, ListStatus.Planning, score = 2.0, progress = 1.0)
                 store.write {
                     libraryEntryQueries.upsert("MangaBaka", ref.id, "Planning", 1.0, 2.0, 99)
-                    readerQueries.putOutbox("MangaBaka", ref.id, 4.5, 99)
+                    pendingWriteQueries.put("MangaBaka", ref.id, null, 4.5, null, 1, 99)
                 }
                 release.complete(Unit)
                 finishing.join()
                 assertEquals(
                     "writes $phase",
-                    if (phase == "acknowledgement") 1 else 0,
+                    if (phase == "acknowledgement" || phase == "readback") 1 else 0,
                     fake.calls.count {
                         it.startsWith("updateEntry(") || it.startsWith("addEntry(")
                     },
                 )
                 assertEquals("queue $phase", 4.5, queued(ref))
-                assertEquals("cached $phase", 1.0, library.entry(ref).first()?.progress)
-                backend.mediaReply = null
-                backend.progressAck = null
+                assertEquals("cached $phase", 1.0, confirmed(ref)?.progress)
+                assertEquals("overlay $phase", 4.5, library.entry(ref).first()?.entry?.progress)
                 store.clearUserData()
             }
         }
 
     @Test
-    fun `newer remote or synced progress is never lowered before a write or its acknowledgement`() =
-        runTest {
-            for (phase in listOf("lookup", "details", "acknowledgement")) {
-                val ref = fake.add(phase, "Title $phase")
-                fake.file(ref, ListStatus.Reading, progress = 4.0)
-                library.sync()
-                var release: CompletableDeferred<Unit>? = null
-                when (phase) {
-                    "lookup" -> fake.file(ref, ListStatus.Rereading, progress = 6.0)
-                    "details" -> release = fake.hold("details")
-                    else -> release = CompletableDeferred<Unit>().also { backend.progressAck = it }
-                }
-                fake.calls.clear()
-                val finishing = launch { library.queueProgress(ref, 4.5, store.generation) }
+    fun `the backend's higher progress wins at lookup or at readback`() = runTest {
+        for (beforeWrite in listOf(true, false)) {
+            val ref = fake.add("$beforeWrite", "Title")
+            fake.file(ref, ListStatus.Reading, progress = 4.0)
+            library.sync()
+            library.queueProgress(ref, 4.5, store.generation)
+            fake.calls.clear()
+
+            if (beforeWrite) {
+                fake.file(ref, ListStatus.Rereading, progress = 6.0)
+                library.flush()
+            } else {
+                val ack = hold("acknowledgement")
+                val finishing = launch { library.flush() }
                 runCurrent()
-                if (phase != "lookup") {
-                    fake.file(ref, ListStatus.Rereading, progress = 6.0)
-                    library.sync()
-                }
-                release?.complete(Unit)
+                fake.file(ref, ListStatus.Rereading, progress = 6.0)
+                library.sync()
+                ack.complete(Unit)
                 finishing.join()
-                assertEquals("remote $phase", 6.0, fake.entry(ref)?.progress)
-                if (phase != "lookup") {
-                    val local = library.entry(ref).first()!!
-                    assertEquals("cached $phase", 6.0, local.progress)
-                    assertEquals("status $phase", ListStatus.Rereading, local.status)
-                }
-                assertEquals(
-                    "writes $phase",
-                    if (phase == "acknowledgement") 1 else 0,
-                    fake.calls.count { it.startsWith("updateEntry(") },
-                )
-                assertNull(queued(ref))
-                backend.progressAck = null
             }
+
+            assertEquals(
+                if (beforeWrite) 0 else 1,
+                fake.calls.count { it.startsWith("updateEntry(") },
+            )
+            assertEquals(6.0, fake.entry(ref)?.progress)
+            val local = checkNotNull(library.entry(ref).first())
+            assertEquals(6.0, local.entry.progress)
+            assertEquals(ListStatus.Rereading, local.entry.status)
+            assertFalse(local.pending)
         }
+    }
 
     @Test
-    fun `a completion saved during a flush prevents a later progress write or stale acknowledgement`() =
-        runTest {
-            for (phase in listOf("details", "acknowledgement")) {
-                val ref = fake.add(phase, "Title")
-                fake.file(ref, ListStatus.Reading, score = 2.5, progress = 3.0)
-                library.sync()
-                val answer =
-                    if (phase == "details") fake.hold("details")
-                    else CompletableDeferred<Unit>().also { backend.progressAck = it }
-                fake.calls.clear()
-                val finishing = launch { library.queueProgress(ref, 4.0, store.generation) }
-                runCurrent()
+    fun `a completion queued during a progress flush stays visible and is sent`() = runTest {
+        val ref = fake.add("1", "Title")
+        fake.file(ref, ListStatus.Reading, score = 2.5, progress = 3.0)
+        library.sync()
+        library.queueProgress(ref, 4.0, store.generation)
+        val answer = hold("readback")
+        val finishing = launch { library.flush() }
+        runCurrent()
 
-                library.setStatus(ref, ListStatus.Completed)
-                answer.complete(Unit)
-                finishing.join()
+        library.setStatus(ref, ListStatus.Completed)
+        val pending = checkNotNull(library.entry(ref).first())
+        assertEquals(ListStatus.Completed, pending.entry.status)
+        assertTrue(pending.pending)
+        answer.complete(Unit)
+        finishing.join()
 
-                assertEquals(
-                    if (phase == "details") 0 else 1,
-                    fake.calls.count { it.startsWith("updateEntry(") && "progress=" in it },
-                )
-                assertEquals(ListStatus.Completed, fake.entry(ref)?.status)
-                val local = library.entry(ref).first()!!
-                assertEquals(ListStatus.Completed, local.status)
-                assertEquals(if (phase == "details") 3.0 else 4.0, local.progress)
-                assertEquals(2.5, local.score)
-                assertNull(queued(ref))
-                backend.progressAck = null
-            }
-        }
+        assertEquals(ListStatus.Completed, fake.entry(ref)?.status)
+        val local = checkNotNull(library.entry(ref).first())
+        assertEquals(ListStatus.Completed, local.entry.status)
+        assertEquals(4.0, local.entry.progress)
+        assertEquals(2.5, local.entry.score)
+        assertFalse(local.pending)
+    }
 
     @Test
     fun `a progress acknowledgement preserves a rating saved while the write was in flight`() =
@@ -332,7 +370,8 @@ class ProgressOutboxTest {
             library.sync()
             val ack = CompletableDeferred<Unit>()
             backend.progressAck = ack
-            val finishing = launch { library.queueProgress(ref, 4.5, store.generation) }
+            library.queueProgress(ref, 4.5, store.generation)
+            val finishing = launch { library.flush() }
             runCurrent()
             assertEquals(4.5, fake.entry(ref)?.progress)
 
@@ -340,7 +379,7 @@ class ProgressOutboxTest {
             ack.complete(Unit)
             finishing.join()
 
-            val entry = library.entry(ref).first()!!
+            val entry = checkNotNull(library.entry(ref).first()).entry
             assertEquals(3.5, entry.score)
             assertEquals(4.5, entry.progress)
             assertEquals(3.5, fake.entry(ref)?.score)
@@ -369,8 +408,13 @@ class ProgressOutboxTest {
         for ((index, case) in cases.withIndex()) {
             val ref = MediaRef(BackendId.MangaBaka, "t$index")
             library.queueProgress(ref, 4.5, store.generation)
+            library.flush()
             assertEquals("case $index", case.expected, fake.entry(ref)?.status)
-            assertEquals("cached case $index", case.expected, library.entry(ref).first()?.status)
+            assertEquals(
+                "cached case $index",
+                case.expected,
+                library.entry(ref).first()?.entry?.status,
+            )
             assertNull(queued(ref))
         }
     }
@@ -386,10 +430,8 @@ class ProgressOutboxTest {
         fake.calls.clear()
         for ((index, status) in statuses.withIndex()) {
             val ref = MediaRef(BackendId.MangaBaka, "t$index")
-            if (status == ListStatus.Completed) {
-                store.write { readerQueries.putOutbox("MangaBaka", ref.id, 4.5, 0) }
-                library.flushProgress()
-            } else library.queueProgress(ref, 4.5, store.generation)
+            library.queueProgress(ref, 4.5, store.generation)
+            library.flush()
             val expected =
                 when (status) {
                     ListStatus.Completed -> ListStatus.Completed
@@ -397,7 +439,7 @@ class ProgressOutboxTest {
                     else -> ListStatus.Reading
                 }
             val remote = fake.entry(ref)!!
-            val local = library.entry(ref).first()!!
+            val local = checkNotNull(library.entry(ref).first()).entry
             assertEquals("status $status", expected, remote.status)
             assertEquals("cached status $status", expected, local.status)
             assertEquals(if (status == ListStatus.Completed) 4.0 else 4.5, remote.progress)
@@ -411,7 +453,6 @@ class ProgressOutboxTest {
 
     @Test
     fun `queueing raises the canonical maximum only above effective progress`() = runTest {
-        backend.entryFailure = IOException("Offline")
         val old = fake.add("old", "Old")
         val ref = fake.add("1", "Title")
         store.write {
@@ -428,91 +469,117 @@ class ProgressOutboxTest {
         library.queueProgress(old, 4.6, store.generation)
         assertEquals(4.6, queued(ref))
         assertNull(queued(old))
-        assertEquals(ListStatus.Planning, library.entry(ref).first()?.status)
-        assertEquals(4.0, library.entry(ref).first()?.progress)
+        val overlay = checkNotNull(library.entry(ref).first())
+        assertEquals(ListStatus.Planning, overlay.entry.status)
+        assertEquals(4.6, overlay.entry.progress)
+        assertTrue(overlay.pending)
+        assertEquals(4.0, confirmed(ref)?.progress)
     }
 
     private fun queued(ref: MediaRef) = store.read {
-        readerQueries.outbox(ref.backend.name, ref.id).executeAsOneOrNull()
+        pendingWriteQueries.one(ref.backend.name, ref.id).executeAsOneOrNull()?.progress
     }
+
+    private fun confirmed(ref: MediaRef) = store.read {
+        libraryEntryQueries.entry(ref.backend.name, ref.id).executeAsOneOrNull()
+    }
+
+    private fun hold(phase: String): CompletableDeferred<Unit> =
+        when (phase) {
+            "acknowledgement" -> CompletableDeferred<Unit>().also { backend.progressAck = it }
+            "readback" -> CompletableDeferred<Unit>().also { backend.readback = it }
+            else -> fake.hold(phase)
+        }
 
     @Test
     fun `unread counts react to queued progress while keeping unknown chapters unread`() = runTest {
         val ref = fake.add("1", "Title")
-        fake.file(ref, ListStatus.Planning)
+        fake.file(ref, ListStatus.Planning, progress = 4.0)
         library.sync()
-        store.write {
-            libraryEntryQueries.upsert("MangaBaka", "1", "Planning", 4.0, null, 0)
-            bindingQueries.put("MangaBaka", "1", 7, "/m", "Title")
-            chapterQueries.list(7, "/m")
-            listOf(4.6, 4.5, 4.0, -1.0).forEachIndexed { index, number ->
-                chapterQueries.put(7, "/m", index.toLong(), "/c$index", "Chapter", null, number, 0)
+        val source =
+            object : TestSource() {
+                override suspend fun fetchMangaUpdate(
+                    manga: SManga,
+                    chapters: List<SChapter>,
+                    fetchDetails: Boolean,
+                    fetchChapters: Boolean,
+                ) =
+                    SMangaUpdate(
+                        manga,
+                        listOf(4.6f, 4.5f, 4f, -1f).map { readerChapter("/$it", it, this).chapter },
+                    )
             }
-        }
-        val seen = mutableListOf<Map<MediaRef, Int>>()
+        val sources = SourceRepository(store, listOf(CatalogSource(source)), clock)
+        val manga =
+            SManga.create().apply {
+                url = "/m"
+                title = "Title"
+            }
+        sources.bind(ref, Candidate(source.id, source.name, manga))
+        sources.chapters(checkNotNull(sources.binding(ref).first()))
+
+        val seen = mutableListOf<Badge?>()
         val watching =
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                library.unread.collect { seen += it }
+                library.badges.collect { seen += it[ref] }
             }
-        assertEquals(mapOf(ref to 3), seen.last())
-        store.write { readerQueries.putOutbox("MangaBaka", "1", 4.5, 9) }
-        assertEquals(mapOf(ref to 2), seen.last())
+        assertEquals(Badge(3, "/4.5", false), seen.last())
+        library.queueProgress(ref, 4.5, store.generation)
+        assertEquals(Badge(2, "/4.6", false), seen.last())
         store.write { libraryEntryQueries.upsert("MangaBaka", "1", "Reading", 4.6, null, 0) }
-        assertEquals(mapOf(ref to 1), seen.last())
+        assertEquals(Badge(1, null, false), seen.last())
         watching.cancel()
     }
 
     @Test
-    fun `effective progress watches the larger stored or queued value without inventing an entry`() =
-        runTest {
-            val ref = MediaRef(BackendId.MangaBaka, "1")
-            val seen = mutableListOf<Double>()
-            val watching =
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                    library.effectiveProgress(ref).collect { seen += it }
-                }
-            store.write { readerQueries.putOutbox("MangaBaka", "1", 4.5, 9) }
-            assertEquals(4.5, seen.last(), 0.0)
-            assertNull(library.entry(ref).first())
-
-            store.write { libraryEntryQueries.upsert("MangaBaka", "1", "Planning", 5.0, 3.5, 10) }
-            assertEquals(5.0, seen.last(), 0.0)
-            store.write { libraryEntryQueries.upsert("MangaBaka", "1", "Planning", 4.0, 3.5, 11) }
-            assertEquals(4.5, seen.last(), 0.0)
-            store.write { readerQueries.clearOutbox() }
-            assertEquals(4.0, seen.last(), 0.0)
-            val survivor = MediaRef(BackendId.MangaBaka, "2")
-            store.write {
-                libraryEntryQueries.upsert("MangaBaka", "2", "Reading", 6.0, null, 12)
-                replaceMedia(ref, survivor)
+    fun `a title's overlay watches confirmed and pending progress across a redirect`() = runTest {
+        val ref = MediaRef(BackendId.MangaBaka, "1")
+        val seen = mutableListOf<TitleEntry?>()
+        val watching =
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                library.entry(ref).collect { seen += it }
             }
-            assertEquals(6.0, seen.last(), 0.0)
-            store.write { readerQueries.putOutbox("MangaBaka", "2", 6.5, 13) }
-            assertEquals(6.5, seen.last(), 0.0)
-            assertEquals(0.0, seen.first(), 0.0)
-            watching.cancel()
+        assertNull(seen.last())
+        library.queueProgress(ref, 4.5, store.generation)
+        assertEquals(4.5, seen.last()?.entry?.progress)
+        assertTrue(checkNotNull(seen.last()).pending)
+        assertNull(confirmed(ref))
+
+        store.write { libraryEntryQueries.upsert("MangaBaka", "1", "Planning", 5.0, 3.5, 10) }
+        assertEquals(5.0, seen.last()?.entry?.progress)
+        store.write { libraryEntryQueries.upsert("MangaBaka", "1", "Planning", 4.0, 3.5, 11) }
+        assertEquals(4.5, seen.last()?.entry?.progress)
+        store.write { pendingWriteQueries.clear() }
+        assertEquals(4.0, seen.last()?.entry?.progress)
+        assertFalse(checkNotNull(seen.last()).pending)
+
+        val survivor = MediaRef(BackendId.MangaBaka, "2")
+        store.write {
+            libraryEntryQueries.upsert("MangaBaka", "2", "Reading", 6.0, null, 12)
+            replaceMedia(ref, survivor)
         }
+        assertEquals(6.0, seen.last()?.entry?.progress)
+        library.queueProgress(survivor, 6.5, store.generation)
+        assertEquals(6.5, seen.last()?.entry?.progress)
+        watching.cancel()
+    }
 }
 
 private class ProgressBackend(private val inner: FakeBackend) : Backend by inner {
     var entryFailure: IOException? = null
     var progressAck: CompletableDeferred<Unit>? = null
-    var mediaReply: CompletableDeferred<Unit>? = null
+    var readback: CompletableDeferred<Unit>? = null
     val totals = mutableMapOf<MediaRef, Double?>()
     val failures = mutableMapOf<MediaRef, String>()
+    private val written = mutableSetOf<MediaRef>()
 
     override suspend fun entry(ref: MediaRef): ListEntry? {
         val entry = inner.entry(ref)
         entryFailure?.let { throw it }
-        if (failures[ref] == "entry") throw IOException("Entry unavailable")
+        if (failures[ref] == "entry" || (failures[ref] == "readback" && ref in written))
+            throw IOException("Entry unavailable")
+        if (ref in written) readback?.await()
         return entry
-    }
-
-    override suspend fun media(refs: List<MediaRef>): List<Media> {
-        val media = inner.media(refs)
-        if (refs.any { failures[it] == "media" }) throw IOException("Media unavailable")
-        mediaReply?.await()
-        return media
     }
 
     override suspend fun updateEntry(
@@ -523,6 +590,7 @@ private class ProgressBackend(private val inner: FakeBackend) : Backend by inner
     ) {
         if (failures[ref] == "updateEntry") throw IOException("Update unavailable")
         inner.updateEntry(ref, status, progress, score)
+        written += ref
         if (progress != null) progressAck?.await()
     }
 
@@ -534,6 +602,7 @@ private class ProgressBackend(private val inner: FakeBackend) : Backend by inner
     ) {
         if (failures[ref] == "addEntry") throw IOException("Add unavailable")
         inner.addEntry(ref, status, progress, score)
+        written += ref
     }
 
     override suspend fun details(ref: MediaRef): MediaDetails {
@@ -560,7 +629,7 @@ class ProgressLifecycleTest {
                 RuntimeEnvironment.getApplication(),
                 app.database.absolutePath,
             )
-        KomaDatabase(driver).readerQueries.putOutbox("MangaBaka", "1", 4.5, 0)
+        KomaDatabase(driver).pendingWriteQueries.put("MangaBaka", "1", null, 4.5, null, 1, 0)
         driver.close()
         app.launch()
         assertEquals(1, fake.calls.count { it.startsWith("updateEntry(") })

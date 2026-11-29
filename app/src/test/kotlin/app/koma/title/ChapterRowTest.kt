@@ -16,7 +16,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -88,7 +87,7 @@ class TitleProgressTest {
     @get:Rule val app = AppHarness()
 
     @Test
-    fun `title read state uses queued progress but status and rating use the actual entry`() {
+    fun `queued progress marks chapters read and leaves a library title's status and rating`() {
         val fake = FakeBackend()
         val planned = fake.add("planned", "Planned")
         val absent = fake.add("absent", "Absent")
@@ -106,18 +105,21 @@ class TitleProgressTest {
             )
         val db = KomaDatabase(driver)
         for (ref in listOf(planned, absent)) {
-            db.bindingQueries.put("MangaBaka", ref.id, 77, ref.id, ref.id)
-            db.chapterQueries.list(77, ref.id)
+            db.chapterQueries.ensureManga(77, ref.id, ref.id)
+            val manga = db.chapterQueries.mangaId(77, ref.id).executeAsOne()
+            db.bindingQueries.put("MangaBaka", ref.id, manga)
+            db.chapterQueries.list(0, manga)
             listOf(4.6, 4.5, -1.0).forEachIndexed { index, number ->
                 db.chapterQueries.put(
-                    77,
-                    ref.id,
-                    index.toLong(),
-                    "$number",
                     "Chapter",
                     null,
-                    number,
+                    number.takeIf { it >= 0 },
                     0,
+                    index.toLong(),
+                    0,
+                    manga,
+                    "$number",
+                    null,
                 )
             }
         }
@@ -140,12 +142,10 @@ class TitleProgressTest {
                 mapOf("4.6" to false, "4.5" to true, "-1.0" to false),
                 (state.chapters as Chapters.Bound).chapters.associate { it.key to it.read },
             )
+            // A queued progress adds no status or rating of its own to a title in the library.
             if (ref == planned) {
                 assertEquals(ListStatus.Planning, state.status?.status)
                 assertEquals(3.5, state.rating?.score)
-            } else {
-                assertNull(state.status)
-                assertNull(state.rating)
             }
             app.compose.runOnIdle { watching.cancel() }
         }

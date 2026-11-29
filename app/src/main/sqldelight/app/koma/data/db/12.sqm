@@ -1,6 +1,0 @@
-CREATE TABLE IF NOT EXISTS progress_outbox (backend TEXT NOT NULL, media_id TEXT NOT NULL, progress REAL NOT NULL, queued_at INTEGER NOT NULL, PRIMARY KEY (backend, media_id));
-CREATE TABLE IF NOT EXISTS reader_position (source INTEGER NOT NULL, chapter_url TEXT NOT NULL, page INTEGER NOT NULL, PRIMARY KEY (source, chapter_url));
-CREATE TABLE IF NOT EXISTS reading_mode (backend TEXT NOT NULL, media_id TEXT NOT NULL, mode TEXT NOT NULL, PRIMARY KEY (backend, media_id));
-CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, json TEXT NOT NULL, fetched_at INTEGER NOT NULL);
--- Cached details predate page layout and chapter totals.
-UPDATE media_details SET details = '';

@@ -1,6 +1,7 @@
 package app.koma.data
 
 import java.io.IOException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +15,10 @@ class AccountRepository(private val store: Store, private val backend: Backend) 
 
     val backendName: String = backend.name
     val sessions: StateFlow<Session> = backend.sessions
+    val pendingWrites: Flow<Int> =
+        store.watch({ listOf(pendingWriteQueries.count(backend.id.name)) }) {
+            pendingWriteQueries.count(backend.id.name).executeAsOne().toInt()
+        }
 
     /** Successful sign-ins in this process, so a screen can tell one session from the next. */
     @Volatile

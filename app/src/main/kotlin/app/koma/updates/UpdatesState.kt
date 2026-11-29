@@ -1,66 +1,49 @@
 package app.koma.updates
 
+import androidx.paging.PagingData
+import androidx.paging.insertSeparators
+import androidx.paging.map
 import app.koma.data.MediaRef
 import app.koma.data.NewChapter
-import app.koma.ui.formatAgo
 import app.koma.ui.formatDay
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 
-sealed interface UpdatesItem {
+internal sealed interface UpdatesItem {
     val id: String
 
-    /** A day's header, such as "Today". */
-    data class Day(override val id: String, val label: String) : UpdatesItem
+    data class Day(override val id: String, val at: Instant) : UpdatesItem
 
-    /** A chapter found on [ref]'s title. */
     data class Chapter(
         override val id: String,
         val ref: MediaRef,
         val title: String,
         val cover: String,
         val chapter: String,
+        val foundAt: Instant,
     ) : UpdatesItem
 }
 
-sealed interface UpdatesState {
-    data object Loading : UpdatesState
-
-    data object Empty : UpdatesState
-
-    /** [lastUpdated] says how long ago the library's chapters were last updated, if ever. */
-    data class Rows(val lastUpdated: String?, val items: List<UpdatesItem>) : UpdatesState
+internal data class UpdatesTime(val now: Instant, val zone: ZoneId, val lastUpdated: String?) {
+    fun label(day: UpdatesItem.Day): String = formatDay(day.at, now, zone, Locale.getDefault())
 }
 
-/** Day headers, each followed by the chapters found that day, in [found]'s order. */
-fun updatesState(
-    found: List<NewChapter>,
-    lastUpdated: Instant?,
-    now: Instant,
-    zone: ZoneId,
-    locale: Locale,
-): UpdatesState {
-    if (found.isEmpty()) return UpdatesState.Empty
-    val items =
-        found
-            .groupBy { Instant.ofEpochMilli(it.foundAt).atZone(zone).toLocalDate() }
-            .flatMap { (day, chapters) ->
-                val header =
-                    UpdatesItem.Day(
-                        "day-$day",
-                        formatDay(Instant.ofEpochMilli(chapters[0].foundAt), now, zone, locale),
-                    )
-                listOf(header) +
-                    chapters.map {
-                        UpdatesItem.Chapter(
-                            id = "${it.media.ref.id}:${it.url}",
-                            ref = it.media.ref,
-                            title = it.media.title,
-                            cover = it.media.cover,
-                            chapter = it.name,
-                        )
-                    }
-            }
-    return UpdatesState.Rows(lastUpdated?.let { formatAgo(it, now, zone, locale) }, items)
-}
+/** Day headers follow the same boundaries when chapters on that day span multiple pages. */
+internal fun PagingData<NewChapter>.withDayHeaders(zone: ZoneId): PagingData<UpdatesItem> =
+    map {
+            UpdatesItem.Chapter(
+                id = "${it.media.ref.id}:${it.url}",
+                ref = it.media.ref,
+                title = it.media.title,
+                cover = it.media.cover,
+                chapter = it.name,
+                foundAt = Instant.ofEpochMilli(it.foundAt),
+            )
+        }
+        .insertSeparators { before, after ->
+            if (after == null) return@insertSeparators null
+            val day = after.foundAt.atZone(zone).toLocalDate()
+            if (before?.foundAt?.atZone(zone)?.toLocalDate() == day) null
+            else UpdatesItem.Day("day-$day", after.foundAt)
+        }

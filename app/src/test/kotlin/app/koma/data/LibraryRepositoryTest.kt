@@ -1,7 +1,6 @@
 package app.koma.data
 
 import app.koma.testing.FakeBackend
-import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -12,6 +11,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,20 +73,41 @@ class LibraryRepositoryTest {
     }
 
     @Test
-    fun `a status is added when the stored library lacks the media, else updated`() = runTest {
-        val alpha = backend.add("α-1", "Alpha")
-        val beta = backend.add("β-2", "Beta")
-        backend.file(alpha, ListStatus.Reading)
-        library.sync()
-        library.setStatus(alpha, ListStatus.Completed)
-        library.setStatus(beta, ListStatus.Planning)
-        assertEquals(
-            listOf("updateEntry(α-1, Completed)", "addEntry(β-2, Planning)"),
-            backend.calls.drop(1),
-        )
-        assertEquals(ListStatus.Completed, library.entry(alpha).first()?.status)
-        assertEquals(ListStatus.Planning, library.entry(beta).first()?.status)
-    }
+    fun `a queued status is shown immediately but chooses add or update from the backend entry`() =
+        runTest {
+            val alpha = backend.add("α-1", "Alpha")
+            val beta = backend.add("β-2", "Beta")
+            backend.file(alpha, ListStatus.Reading)
+            library.sync()
+            media.cache(listOf(beta))
+            backend.drop(alpha)
+            backend.file(beta, ListStatus.Reading)
+            backend.calls.clear()
+
+            library.setStatus(alpha, ListStatus.Completed)
+            library.setStatus(beta, ListStatus.Planning)
+
+            assertEquals(emptyList<String>(), backend.calls)
+            assertEquals(listOf(alpha to ListStatus.Completed), stored())
+            val overlay = checkNotNull(library.entry(beta).first())
+            assertEquals(ListStatus.Planning, overlay.entry.status)
+            assertTrue(overlay.pending)
+
+            library.flush()
+
+            assertEquals(
+                listOf("addEntry(α-1, Completed)", "updateEntry(β-2, Planning)"),
+                backend.calls
+                    .filter { it.startsWith("addEntry(") || it.startsWith("updateEntry(") }
+                    .sorted(),
+            )
+            assertEquals(
+                setOf(alpha to ListStatus.Completed, beta to ListStatus.Planning),
+                stored().toSet(),
+            )
+            assertFalse(checkNotNull(library.entry(alpha).first()).pending)
+            assertFalse(checkNotNull(library.entry(beta).first()).pending)
+        }
 
     @Test
     fun `a sync queued behind a sign-out keeps nothing`() = runTest {
@@ -103,11 +125,19 @@ class LibraryRepositoryTest {
     }
 
     @Test
-    fun `a status whose media cannot be looked up is not sent`() = runTest {
-        backend.failMedia = true
-        val delta = MediaRef(BackendId.MangaBaka, "δ-4")
-        val refused = runCatching { library.setStatus(delta, ListStatus.Planning) }
-        assertTrue(refused.exceptionOrNull() is IOException)
-        assertEquals(emptyList<String>(), backend.calls)
+    fun `a rating alone does not recreate an entry removed on the backend`() = runTest {
+        val ref = backend.add("α-1", "Alpha")
+        backend.file(ref, ListStatus.Reading, score = 2.0)
+        library.sync()
+        backend.drop(ref)
+        backend.calls.clear()
+
+        library.setScore(ref, 4.0)
+        assertEquals(4.0, library.entry(ref).first()?.entry?.score)
+        library.flush()
+
+        assertEquals(listOf("entry(α-1)"), backend.calls)
+        assertNull(library.entry(ref).first())
+        assertEquals(emptyList<Pair<MediaRef, ListStatus>>(), stored())
     }
 }

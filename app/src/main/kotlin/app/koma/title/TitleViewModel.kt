@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private data class Save(val saving: Change? = null, val failed: Change? = null)
@@ -50,6 +51,8 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
     private val reading = MutableStateFlow<Chapters?>(if (hasSources) Chapters.Loading else null)
     private val refreshing = MutableStateFlow(false)
     private var readingJob: Job? = null
+    /** The last change the user made here, which a refused write is reported as. */
+    private var lastChange: Change? = null
     private var details: MediaDetails? = null
     /** The candidates [Chapters.Picking] shows, by [pickKey]. */
     private var candidates = emptyMap<String, Candidate>()
@@ -63,11 +66,7 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
                 container.media.media(ref),
                 container.library.entry(ref),
                 container.media.details(ref),
-                combine(
-                    container.library.effectiveProgress(ref),
-                    container.reader.savedPage(ref),
-                    ::Pair,
-                ),
+                container.reader.savedPage(ref),
                 combine(
                     loaded,
                     save,
@@ -76,10 +75,11 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
                     container.sources.excludedScanlators(ref),
                     ::Screen,
                 ),
-            ) { media, entry, details, (progress, saved), (load, s, chapters, pulled, excluded) ->
+            ) { media, titleEntry, details, saved, (load, s, chapters, pulled, excluded) ->
+                val entry = titleEntry?.entry
                 val read =
                     datedChapters(
-                        readChapters(chapters, progress),
+                        readChapters(chapters, entry?.progress),
                         container.clock.instant(),
                         container.zone(),
                         Locale.getDefault(),
@@ -121,6 +121,13 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
 
     init {
         load()
+        viewModelScope.launch {
+            container.library.rejections.collect { rejected ->
+                // The refused title may have been merged into another since this screen opened.
+                if (rejected == ref || rejected == container.media.media(ref).first()?.ref)
+                    failure(lastChange ?: Change.Status)
+            }
+        }
     }
 
     private suspend fun coverColors(cover: String): CoverColors? {
@@ -143,21 +150,7 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
         if (hasSources) reading.value = Chapters.Loading
         loading =
             viewModelScope.launch(container.work) {
-                val failed = failed {
-                    val details = container.media.loadDetails(ref)
-                    val cover =
-                        details.media.cover.ifEmpty {
-                            container.media.media(ref).first()?.cover.orEmpty()
-                        }
-                    val cached = container.media.coverColors(ref)?.takeIf { it.cover == cover }
-                    val colors =
-                        cached
-                            ?: if (cover.isEmpty()) CoverColors(cover, null) else coverColors(cover)
-                    if (cached == null && colors != null)
-                        container.media.cacheCoverColors(ref, colors)
-                    loaded.value = Load(ready = true, seed = colors?.seed)
-                    this@TitleViewModel.details = details
-                }
+                val failed = failed { showDetails(container.media.loadDetails(ref)) }
                 if (failed) {
                     loaded.value = Load(ready = true, failed = true)
                     reading.value = null
@@ -165,13 +158,63 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
             }
     }
 
+    private suspend fun showDetails(details: MediaDetails) {
+        val cover =
+            details.media.cover.ifEmpty { container.media.media(ref).first()?.cover.orEmpty() }
+        val cached = container.media.coverColors(ref)?.takeIf { it.cover == cover }
+        val colors = cached ?: if (cover.isEmpty()) CoverColors(cover, null) else coverColors(cover)
+        if (cached == null && colors != null) container.media.cacheCoverColors(ref, colors)
+        this.details = details
+        loaded.value = Load(ready = true, seed = colors?.seed)
+    }
+
     /** Asks the source again for the chapters. */
     fun loadChapters() = listChapters(fetch = true, keep = false)
 
-    /** Asks again for the chapters, or for the details when they failed, keeping what shows. */
+    /**
+     * Asks again for the details when they failed. Else sends the title's queued writes, then asks
+     * the backend and the source again, keeping what shows.
+     */
     fun refresh() {
-        if (details == null) load() else listChapters(fetch = true, keep = true)
+        if (details == null) {
+            load()
+            return
+        }
+        if (!hasSources) {
+            if (readingJob?.isActive == true) return
+            refreshing.value = true
+            readingJob =
+                viewModelScope.launch(container.work) {
+                    try {
+                        pullBackend()
+                    } finally {
+                        refreshing.value = false
+                    }
+                }
+            return
+        }
+        read(keep = true) {
+            pullBackend()
+            // A pull never searches the sources: only a stored binding has chapters to refetch.
+            val binding = container.sources.binding(ref).first()
+            if (binding == null) reading.value ?: Chapters.Loading
+            else bound(binding, fetch = true, pickIfUnavailable = false)
+        }
     }
+
+    // The flush comes first, so the backend answers with the title's queued writes in.
+    private suspend fun pullBackend() {
+        if (failed { container.library.flush(ref) }) failure(lastChange ?: Change.Status)
+        // The refresh may merge the title into another, whose binding the chapters then use.
+        val refreshFailed = failed {
+            container.media.refresh(ref)
+            container.media.details(ref).first()?.let { showDetails(it) }
+        }
+        // The stored details keep showing; only their section offers to try again.
+        loaded.update { it.copy(failed = refreshFailed) }
+    }
+
+    private fun failure(change: Change) = save.update { it.copy(failed = change) }
 
     /**
      * Binds the title to a source manga, unless one is stored, then lists its chapters: the stored
@@ -231,11 +274,16 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
         return pickingChapters(found, cancel)
     }
 
-    private suspend fun bound(binding: Binding, fetch: Boolean = false): Chapters {
+    private suspend fun bound(
+        binding: Binding,
+        fetch: Boolean = false,
+        pickIfUnavailable: Boolean = true,
+    ): Chapters {
         val details = checkNotNull(details)
         val chapters =
             container.sources.chapters(binding, refresh = fetch)
-                ?: return picking(details, cancel = false)
+                ?: return if (pickIfUnavailable) picking(details, cancel = false)
+                else Chapters.Failed
         return boundChapters(chapters, changeable = container.sources.count > 1).also { bound = it }
     }
 
@@ -260,10 +308,12 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
 
     private fun save(change: Change, write: suspend () -> Unit) {
         if (save.value.saving != null) return
+        lastChange = change
         save.value = Save(saving = change)
         viewModelScope.launch(container.work) {
             val failed = failed { write() }
-            save.value = Save(failed = change.takeIf { failed })
+            // A refusal may have come in meanwhile, which stays shown.
+            save.update { it.copy(saving = null, failed = it.failed ?: change.takeIf { failed }) }
         }
     }
 }

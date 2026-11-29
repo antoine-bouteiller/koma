@@ -116,16 +116,32 @@ class SourceRepository(
      * first fetch.
      */
     suspend fun newChapters(binding: Binding, refresh: Boolean): List<SChapter>? =
-        load(binding, refresh)?.found
+        newChapters(binding, refresh, store.generation)
+
+    /** Use the generation of the library update, which may have suspended before this fetch. */
+    internal suspend fun newChapters(
+        binding: Binding,
+        refresh: Boolean,
+        generation: Int,
+    ): List<SChapter>? = load(binding, refresh, generation)?.found
 
     /** Whether [binding]'s chapter list is stored. */
     fun listed(binding: Binding): Boolean = store.read {
         chapterQueries.listed(binding.source, binding.mangaUrl).executeAsOne() > 0
     }
 
+    /** The stored id for this chapter, null if the manga does not list it. */
+    fun chapterId(binding: Binding, url: String): Long? = store.read {
+        chapterQueries.idFor(binding.source, binding.mangaUrl, url).executeAsOneOrNull()
+    }
+
     private class Loaded(val chapters: List<SChapter>, val found: List<SChapter>)
 
-    private suspend fun load(binding: Binding, refresh: Boolean): Loaded? {
+    private suspend fun load(
+        binding: Binding,
+        refresh: Boolean,
+        generation: Int = store.generation,
+    ): Loaded? {
         val source = source(binding.source) ?: return null
         val load = loads.computeIfAbsent(binding.source to binding.mangaUrl) { Mutex() }
         return load.withLock {
@@ -142,7 +158,10 @@ class SourceRepository(
                 source
                     .getMangaUpdate(manga, emptyList(), fetchDetails = false, fetchChapters = true)
                     .chapters
-            val found = store.write { put(binding, chapters) }
+                    .distinctBy { it.url }
+            val found = store.write {
+                put(binding, chapters, markFound = generation == store.generation)
+            }
             Loaded(chapters, found)
         }
     }
@@ -155,7 +174,7 @@ class SourceRepository(
                     this.url = url
                     this.name = name
                     this.scanlator = scanlator
-                    chapter_number = number.toFloat()
+                    chapter_number = number?.toFloat() ?: -1f
                     date_upload = uploaded
                 }
             }
@@ -217,45 +236,62 @@ class SourceRepository(
     /**
      * Answers the chapters a stored list lacked, stored as found; none on the manga's first list.
      */
-    private fun KomaDatabase.put(binding: Binding, chapters: List<SChapter>): List<SChapter> {
-        val known =
-            if (chapterQueries.listed(binding.source, binding.mangaUrl).executeAsOne() == 0L) null
-            else
-                chapterQueries
-                    .stored(binding.source, binding.mangaUrl) { url, _, _, _, _ -> url }
-                    .executeAsList()
-                    .toSet()
-        val found = known?.let { chapters.filter { it.url !in known } }.orEmpty()
+    private fun KomaDatabase.put(
+        binding: Binding,
+        chapters: List<SChapter>,
+        markFound: Boolean,
+    ): List<SChapter> {
+        val manga = ensureManga(binding)
+        val known = chapterQueries.urls(manga).executeAsList().toMutableSet()
+        val shown = withoutOutdatedParts(chapters).map { it.url }.toSet()
         val now = clock.millis()
-        for (chapter in found) {
-            chapterQueries.found(binding.source, binding.mangaUrl, chapter.url, now)
+        // Chapters are public, but their discovery belongs to the account that started the fetch.
+        val foundAt = now.takeIf { markFound && listed(binding) }
+        val found = mutableListOf<SChapter>()
+        chapters.forEachIndexed { index, chapter ->
+            val position = index.toLong()
+            val outdated = if (chapter.url in shown) 0L else 1L
+            val number = chapterNumber(chapter.chapter_number)
+            if (known.remove(chapter.url)) {
+                chapterQueries.revise(
+                    chapter.name,
+                    chapter.scanlator,
+                    number,
+                    chapter.date_upload,
+                    position,
+                    outdated,
+                    manga,
+                    chapter.url,
+                )
+            } else {
+                chapterQueries.put(
+                    chapter.name,
+                    chapter.scanlator,
+                    number,
+                    chapter.date_upload,
+                    position,
+                    outdated,
+                    manga,
+                    chapter.url,
+                    foundAt,
+                )
+                if (foundAt != null) found += chapter
+            }
         }
-        chapterQueries.clear(binding.source, binding.mangaUrl)
-        chapters.forEachIndexed { position, chapter ->
-            chapterQueries.put(
-                binding.source,
-                binding.mangaUrl,
-                position.toLong(),
-                chapter.url,
-                chapter.name,
-                chapter.scanlator,
-                chapter.chapter_number.toDouble(),
-                chapter.date_upload,
-            )
-        }
-        chapterQueries.list(binding.source, binding.mangaUrl)
+        known.forEach { chapterQueries.remove(manga, it) }
+        chapterQueries.list(now, manga)
         return found
+    }
+
+    private fun KomaDatabase.ensureManga(binding: Binding): Long {
+        chapterQueries.ensureManga(binding.source, binding.mangaUrl, binding.title)
+        return chapterQueries.mangaId(binding.source, binding.mangaUrl).executeAsOne()
     }
 
     private fun KomaDatabase.put(ref: MediaRef, binding: Binding) {
         val target = canonical(ref)
-        bindingQueries.put(
-            target.backend.name,
-            target.id,
-            binding.source,
-            binding.mangaUrl,
-            binding.title,
-        )
-        bindingQueries.match(target.backend.name, target.id)
+        val manga = ensureManga(binding)
+        chapterQueries.renameManga(binding.title, manga)
+        bindingQueries.put(target.backend.name, target.id, manga)
     }
 }

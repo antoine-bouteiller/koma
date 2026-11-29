@@ -10,17 +10,29 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import app.koma.data.ListStatus
+import app.koma.source.CatalogSource
 import app.koma.testing.AppHarness
 import app.koma.testing.BATCH
 import app.koma.testing.CHANGES
+import app.koma.testing.COLLECTIONS
 import app.koma.testing.FakeBackend
+import app.koma.testing.FakeNetwork
 import app.koma.testing.LIBRARY
 import app.koma.testing.PROFILE
 import app.koma.testing.SERIES
+import app.koma.testing.TEST_SOURCE
+import app.koma.testing.TestSource
 import app.koma.testing.batch
 import app.koma.testing.changes
+import app.koma.testing.chapter
+import app.koma.testing.chapters
+import app.koma.testing.collection
+import app.koma.testing.collections
 import app.koma.testing.fullSeries
+import app.koma.testing.mangas
 import app.koma.testing.profile
 import app.koma.testing.series
 import app.koma.testing.tag
@@ -38,10 +50,39 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+
+/** MangaBaka's reply for title 1's library entry; [rating] is out of 100. */
+internal fun entryReply(state: String, rating: Number? = null) =
+    """{"status":200,"data":{"series_id":1,"state":"$state","progress_chapter":null,"rating":$rating,"updated_at":"2026-01-01T00:00:00Z"}}"""
+
+/**
+ * Answers reads of title 1's entry with [entry], and its writes with [writeStatus]; once a write
+ * succeeds, reads answer [after]. Set [writeStatus] to change what the next write gets.
+ */
+internal class EntryStub(
+    private val network: FakeNetwork,
+    private var entry: String,
+    var writeStatus: Int = 200,
+    private val after: String = entry,
+) {
+    init {
+        network.answer("$LIBRARY/1", 200, entry)
+        network.whileInFlight = ::answer
+    }
+
+    private fun answer(request: FakeNetwork.Request) {
+        if (request.url != "$LIBRARY/1") return
+        if (request.method == "PATCH") {
+            if (writeStatus in 200..299) entry = after
+            network.answer(request.url, writeStatus, """{"status":$writeStatus}""")
+        } else network.answer(request.url, 200, entry)
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 class TitleTest {
@@ -160,14 +201,14 @@ class TitleTest {
     fun `a new status is saved on MangaBaka and files the title on its shelf`() {
         library(upsert(1, "reading"), upsert(2, "reading", "2026-01-02T00:00:00Z"))
         app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "Solo Leveling"))
-        app.network.answer("$LIBRARY/1", 200, """{"status":200,"data":true}""")
+        EntryStub(app.network, entryReply("reading"), after = entryReply("completed"))
         app.launch()
         app.tap("manga-1")
         app.tap("title-status")
         app.node("status-reading").assertIsSelected()
         app.tap("status-completed")
         app.text("title-status", "Completed")
-        val write = app.network.requests.single { it.url == "$LIBRARY/1" }
+        val write = app.network.requests.single { it.method == "PATCH" }
         assertEquals("PATCH", write.method)
         assertEquals("""{"state":"completed"}""", write.body)
         assertEquals("Bearer access", write.headers["Authorization"])
@@ -226,13 +267,26 @@ class TitleTest {
     fun `a status MangaBaka refuses is not kept`() {
         library(upsert(1, "reading"))
         app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "Solo Leveling"))
-        app.network.answer("$LIBRARY/1", 500, """{"status":500}""")
+        EntryStub(app.network, entryReply("reading"), writeStatus = 422)
         app.launch()
         app.tap("manga-1")
         app.tap("title-status")
         app.tap("status-dropped")
         app.has("title-status-error")
         app.text("title-status", "Reading")
+    }
+
+    @Test
+    fun `a status MangaBaka cannot take now stays shown without a failure`() {
+        library(upsert(1, "reading"))
+        app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "Solo Leveling"))
+        EntryStub(app.network, entryReply("reading"), writeStatus = 503)
+        app.launch()
+        app.tap("manga-1")
+        app.tap("title-status")
+        app.tap("status-dropped")
+        app.text("title-status", "Dropped")
+        app.missing("title-status-error")
     }
 
     private fun rate(score: Float) {
@@ -246,7 +300,7 @@ class TitleTest {
     fun `a rating set on the gauge is saved on MangaBaka`() {
         library(upsert(1, "reading", rating = 87))
         app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "Solo Leveling"))
-        app.network.answer("$LIBRARY/1", 200, """{"status":200,"data":true}""")
+        EntryStub(app.network, entryReply("reading", 87), after = entryReply("reading", 70))
         app.launch()
         app.tap("manga-1")
         app.text("title-score", "4.4")
@@ -258,7 +312,7 @@ class TitleTest {
         app.text("rating-word", "Liked it")
         app.tap("rating-save")
         app.text("title-score", "3.5")
-        val write = app.network.requests.single { it.url == "$LIBRARY/1" }
+        val write = app.network.requests.single { it.method == "PATCH" }
         assertEquals("PATCH" to """{"rating":70}""", write.method to write.body)
     }
 
@@ -266,7 +320,7 @@ class TitleTest {
     fun `a rating taken back to 0 is cleared`() {
         library(upsert(1, "reading", rating = 90))
         app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "Solo Leveling"))
-        app.network.answer("$LIBRARY/1", 200, """{"status":200,"data":true}""")
+        EntryStub(app.network, entryReply("reading", 90), after = entryReply("reading"))
         app.launch()
         app.tap("manga-1")
         app.tap("title-score")
@@ -274,14 +328,14 @@ class TitleTest {
         app.text("rating-word", "Not rated")
         app.tap("rating-save")
         app.text("title-score", "Rate")
-        assertEquals("""{"rating":0}""", app.network.requests.last().body)
+        assertEquals("""{"rating":0}""", app.network.requests.last { it.method == "PATCH" }.body)
     }
 
     @Test
     fun `a rating MangaBaka refuses is not kept`() {
         library(upsert(1, "reading"))
         app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "Solo Leveling"))
-        app.network.answer("$LIBRARY/1", 500, """{"status":500}""")
+        EntryStub(app.network, entryReply("reading"), writeStatus = 422)
         app.launch()
         app.tap("manga-1")
         app.text("title-score", "Rate")
@@ -414,7 +468,7 @@ class TitleTest {
     }
 
     @Test
-    fun `a status the backend refuses syncs the library, so filing it again updates it`() {
+    fun `a status filed over an entry added elsewhere updates it`() {
         val backend = FakeBackend()
         val gamma = backend.add("γ-3", "Gamma")
         backend.file(gamma, ListStatus.Reading)
@@ -432,14 +486,132 @@ class TitleTest {
 
         app.tap("title-status")
         app.tap("status-completed")
-        app.has("title-status-error")
-        assertEquals(listOf("addEntry(γ-3, Completed)", "changes(c2)"), backend.calls)
-        app.text("title-status", "Paused")
 
-        app.tap("title-status")
-        app.tap("status-completed")
-        assertEquals("updateEntry(γ-3, Completed)", backend.calls.last())
+        // The backend's entry is read before the write, so it updates rather than adds.
+        assertEquals(
+            listOf("updateEntry(γ-3, Completed)"),
+            backend.calls.filter { it.startsWith("addEntry(") || it.startsWith("updateEntry(") },
+        )
         app.text("title-status", "Completed")
         app.missing("title-status-error")
+    }
+
+    private fun source(vararg listed: String) {
+        app.sources = { listOf(CatalogSource(TestSource())) }
+        app.network.answer(
+            "$TEST_SOURCE/search?q=Solo%20Leveling",
+            200,
+            mangas("a" to "Solo Leveling"),
+        )
+        app.network.answer("$TEST_SOURCE/manga/a", 200, chapters(*listed))
+        app.network.answer("$COLLECTIONS/1/collections", 200, collections(collection("ko", "ltr")))
+    }
+
+    private fun pull() {
+        app.node("title-content").performTouchInput { swipeDown(top + height / 4, bottom) }
+        app.awaitIdle()
+    }
+
+    private fun titleRequests(from: Int) =
+        app.network.requests.drop(from).map { it.method to it.url }
+
+    @Test
+    fun `pulling a title asks again for its details, entry, direction and source chapters`() {
+        library(upsert(1, "reading"))
+        source(chapter("a/1", "Prologue", 1f))
+        app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "Old"))
+        app.network.answer("$TEST_SOURCE/search?q=Old", 200, mangas("a" to "Old"))
+        app.launch()
+        app.tap("manga-1")
+        app.text("title-name", "Old")
+        app.has("chapter-a/1")
+        app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "New"))
+        app.network.answer("$LIBRARY/1", 200, entryReply("paused"))
+        app.network.answer(
+            "$TEST_SOURCE/manga/a",
+            200,
+            chapters(chapter("a/2", "Chapter 2", 2f), chapter("a/1", "Prologue", 1f)),
+        )
+        val before = app.network.requests.size
+
+        pull()
+
+        app.text("title-name", "New")
+        app.text("title-status", "Paused")
+        app.has("chapter-a/2")
+        val asked = titleRequests(before)
+        assertEquals(5, asked.size)
+        assertEquals(
+            setOf(
+                "GET" to "$BATCH?id=1",
+                "GET" to "$SERIES/1?schema=full",
+                "GET" to "$LIBRARY/1",
+                "GET" to "$COLLECTIONS/1/collections",
+            ),
+            asked.dropLast(1).toSet(),
+        )
+        assertEquals("GET" to "$TEST_SOURCE/manga/a", asked.last())
+    }
+
+    @Test
+    fun `a queued write is sent before a title pull asks anything`() {
+        library(upsert(1, "reading"))
+        source(chapter("a/1", "Prologue", 1f))
+        app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "Solo Leveling"))
+        val entry =
+            EntryStub(
+                app.network,
+                entryReply("reading"),
+                writeStatus = 503,
+                after = entryReply("paused"),
+            )
+        app.launch()
+        app.tap("manga-1")
+        app.tap("title-status")
+        app.tap("status-paused")
+        app.text("title-status", "Paused")
+        val before = app.network.requests.size
+        entry.writeStatus = 200
+
+        pull()
+
+        val asked = titleRequests(before)
+        val write = asked.indexOfFirst { it.first == "PATCH" }
+        val reads =
+            asked.indices.filter { i ->
+                listOf(BATCH, SERIES, COLLECTIONS, TEST_SOURCE).any {
+                    asked[i].second.startsWith(it)
+                }
+            }
+        assertTrue(write >= 0 && reads.isNotEmpty() && reads.all { it > write })
+    }
+
+    @Test
+    fun `a title pull whose backend answers nothing offers to try again and keeps the stored details`() {
+        library(upsert(1, "reading"))
+        source(chapter("a/1", "Prologue", 1f))
+        app.network.answer(
+            "$SERIES/1?schema=full",
+            200,
+            fullSeries(1, "Solo Leveling", authors = listOf("Chu-Gong")),
+        )
+        app.launch()
+        app.tap("manga-1")
+        app.text("title-authors", "Chu-Gong")
+        app.network.fail("$SERIES/1?schema=full")
+        app.network.answer("$LIBRARY/1", 200, entryReply("reading"))
+
+        pull()
+
+        app.text("title-name", "Solo Leveling")
+        app.has("title-retry")
+        app.network.answer(
+            "$SERIES/1?schema=full",
+            200,
+            fullSeries(1, "Solo Leveling", authors = listOf("Chu-Gong")),
+        )
+        app.tap("title-retry")
+        app.text("title-authors", "Chu-Gong")
+        app.missing("title-retry")
     }
 }

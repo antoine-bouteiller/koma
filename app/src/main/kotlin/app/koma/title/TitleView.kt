@@ -180,7 +180,7 @@ private fun TitleContent(
                             )
                             PillButton(
                                 "Try Again",
-                                onClick = model::load,
+                                onClick = model::refresh,
                                 outlined = true,
                                 modifier = Modifier.testTag("title-retry"),
                             )

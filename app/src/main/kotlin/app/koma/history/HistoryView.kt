@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -31,14 +30,12 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -47,126 +44,168 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.paging.LoadState
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
 import app.koma.AppContainer
 import app.koma.R
 import app.koma.ui.EmptyState
 import app.koma.ui.LoadingState
 import app.koma.ui.TrackHeaderBackdrop
+import app.koma.ui.formatDay
+import app.koma.ui.formatTime
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import java.time.ZoneId
+import java.util.Locale
 
-/** The chapters read, newest first. The first visit after a sign-in asks for newer reads. */
+private enum class HistoryContent {
+    Rows,
+    Failed,
+    Loading,
+    Empty,
+}
+
+/** The chapters read, newest first. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HistoryView(container: AppContainer, contentPadding: PaddingValues) {
     val model = viewModel { HistoryViewModel(container) }
-    LaunchedEffect(model) { model.open() }
-    val state by model.state.collectAsStateWithLifecycle()
-    val motion = MaterialTheme.motionScheme
-    AnimatedContent(
-        state,
-        transitionSpec = {
-            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
-        },
-        contentKey = { it::class },
-        label = "history",
-    ) { shown ->
-        when (shown) {
-            is HistoryState.Rows ->
-                ReadList(shown, container.images, contentPadding, model::sync, model::loadOlder)
-            HistoryState.Failed ->
-                EmptyState(
-                    R.drawable.ic_error,
-                    "Can’t Load Your History",
-                    "${model.backend} did not answer.",
-                    Modifier.padding(contentPadding),
-                ) {
-                    Button(onClick = model::sync, modifier = Modifier.testTag("history-retry")) {
-                        Text("Try Again")
-                    }
-                }
-            HistoryState.Loading ->
-                LoadingState(
-                    "Loading your history…",
-                    Modifier.padding(contentPadding).testTag("history-loading"),
-                )
-            HistoryState.Empty ->
-                EmptyState(
-                    R.drawable.ic_history,
-                    "Nothing read yet",
-                    "The chapters you read show up here.",
-                    Modifier.padding(contentPadding).testTag("empty-history"),
-                )
+    val rows = model.history.collectAsLazyPagingItems()
+    val time by model.time.collectAsStateWithLifecycle()
+    val load = rows.loadState
+    val shown =
+        when {
+            rows.itemCount > 0 -> HistoryContent.Rows
+            load.refresh is LoadState.Error || load.append is LoadState.Error ->
+                HistoryContent.Failed
+            load.refresh is LoadState.Loading || load.append is LoadState.Loading ->
+                HistoryContent.Loading
+            else -> HistoryContent.Empty
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ReadList(
-    rows: HistoryState.Rows,
-    images: ImageLoader,
-    contentPadding: PaddingValues,
-    onRefresh: () -> Unit,
-    onEnd: () -> Unit,
-) {
-    val list = rememberLazyListState()
-    val atEnd by remember {
-        derivedStateOf {
-            val layout = list.layoutInfo
-            layout.visibleItemsInfo.lastOrNull()?.index == layout.totalItemsCount - 1
-        }
-    }
-    // Asked again at each change, as a load refused while a sync ran is due once it ends. A failed
-    // load waits for its Load More button.
-    LaunchedEffect(atEnd, rows) { if (atEnd && rows.footer == HistoryState.Footer.None) onEnd() }
-    TrackHeaderBackdrop(list)
     val pull = rememberPullToRefreshState()
+    val refreshing = shown == HistoryContent.Rows && load.mediator?.refresh is LoadState.Loading
     PullToRefreshBox(
-        isRefreshing = rows.refreshing,
-        onRefresh = onRefresh,
+        isRefreshing = refreshing,
+        onRefresh = rows::refresh,
         state = pull,
         indicator = {
             PullToRefreshDefaults.LoadingIndicator(
                 state = pull,
-                isRefreshing = rows.refreshing,
+                isRefreshing = refreshing,
                 modifier =
                     Modifier.align(Alignment.TopCenter)
                         .padding(top = contentPadding.calculateTopPadding()),
             )
         },
     ) {
-        LazyColumn(
-            state = list,
-            contentPadding = contentPadding,
-            modifier = Modifier.fillMaxSize().testTag("history"),
-        ) {
-            items(rows.items, key = { it.id }) { item ->
-                when (item) {
-                    is HistoryItem.Day -> DayHeader(item, Modifier.animateItem())
-                    is HistoryItem.Read -> ReadRow(item, images, Modifier.animateItem())
-                }
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            shown,
+            transitionSpec = {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            },
+            label = "history",
+        ) { content ->
+            when (content) {
+                HistoryContent.Rows -> ReadList(rows, time, container.images, contentPadding)
+                HistoryContent.Failed ->
+                    EmptyState(
+                        R.drawable.ic_error,
+                        "Can’t Load Your History",
+                        "${model.backend} did not answer.",
+                        Modifier.padding(contentPadding),
+                    ) {
+                        Button(
+                            onClick = rows::retry,
+                            modifier = Modifier.testTag("history-retry"),
+                        ) {
+                            Text("Try Again")
+                        }
+                    }
+                HistoryContent.Loading ->
+                    LoadingState(
+                        "Loading your history…",
+                        Modifier.padding(contentPadding).testTag("history-loading"),
+                    )
+                HistoryContent.Empty ->
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        item {
+                            EmptyState(
+                                R.drawable.ic_history,
+                                "Nothing read yet",
+                                "The chapters you read show up here.",
+                                Modifier.fillParentMaxSize()
+                                    .padding(contentPadding)
+                                    .testTag("empty-history"),
+                            )
+                        }
+                    }
             }
-            item(key = "footer") { Footer(rows.footer, onEnd) }
         }
     }
 }
 
 @Composable
-private fun DayHeader(day: HistoryItem.Day, modifier: Modifier) {
+private fun ReadList(
+    rows: LazyPagingItems<HistoryItem>,
+    time: HistoryTime,
+    images: ImageLoader,
+    contentPadding: PaddingValues,
+) {
+    val list = rememberLazyListState()
+    val locale = LocalLocale.current.platformLocale
+    TrackHeaderBackdrop(list)
+    LazyColumn(
+        state = list,
+        contentPadding = contentPadding,
+        modifier = Modifier.fillMaxSize().testTag("history"),
+    ) {
+        items(
+            rows.itemCount,
+            key =
+                rows.itemKey {
+                    when (it) {
+                        is HistoryItem.Day -> "day-${it.date}"
+                        is HistoryItem.Chapters -> "read-${it.read.id}"
+                    }
+                },
+        ) { index ->
+            when (val item = rows[index]) {
+                is HistoryItem.Day -> DayHeader(item, time, locale, Modifier.animateItem())
+                is HistoryItem.Chapters ->
+                    ReadRow(item, time.zone, locale, images, Modifier.animateItem())
+                null -> Unit
+            }
+        }
+        item(key = "footer") { Footer(rows.loadState.append, rows::retry) }
+    }
+}
+
+@Composable
+private fun DayHeader(day: HistoryItem.Day, time: HistoryTime, locale: Locale, modifier: Modifier) {
     Text(
-        day.label,
+        formatDay(day.at, time.now, time.zone, locale),
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier =
             modifier
                 .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
                 .semantics { heading() }
-                .testTag("history-day-${day.id}"),
+                .testTag("history-day-day-${day.date}"),
     )
 }
 
 @Composable
-private fun ReadRow(read: HistoryItem.Read, images: ImageLoader, modifier: Modifier) {
+private fun ReadRow(
+    item: HistoryItem.Chapters,
+    zone: ZoneId,
+    locale: Locale,
+    images: ImageLoader,
+    modifier: Modifier,
+) {
+    val read = item.read
     Row(
         modifier
             .fillMaxWidth()
@@ -176,7 +215,7 @@ private fun ReadRow(read: HistoryItem.Read, images: ImageLoader, modifier: Modif
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
-            model = read.cover,
+            model = read.media.cover,
             contentDescription = null,
             imageLoader = images,
             contentScale = ContentScale.Crop,
@@ -188,13 +227,13 @@ private fun ReadRow(read: HistoryItem.Read, images: ImageLoader, modifier: Modif
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                read.title,
+                read.media.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("history-title-${read.id}"),
             )
             Text(
-                read.detail,
+                "${chapterLabel(read.from, read.to)} · ${formatTime(item.at, zone, locale)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("history-chapters-${read.id}"),
@@ -205,7 +244,7 @@ private fun ReadRow(read: HistoryItem.Read, images: ImageLoader, modifier: Modif
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Footer(footer: HistoryState.Footer, onRetry: () -> Unit) {
+private fun Footer(footer: LoadState, onRetry: () -> Unit) {
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
         footer,
@@ -214,25 +253,26 @@ private fun Footer(footer: HistoryState.Footer, onRetry: () -> Unit) {
                 fadeOut(motion.fastEffectsSpec()) using
                 SizeTransform { _, _ -> motion.defaultSpatialSpec() }
         },
+        contentKey = { it::class },
         contentAlignment = Alignment.Center,
         label = "footer",
     ) { shown ->
         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
             when (shown) {
-                HistoryState.Footer.Loading ->
+                LoadState.Loading ->
                     LoadingIndicator(
                         Modifier.testTag("history-more-loading").semantics {
                             contentDescription = "Loading older reads…"
                         }
                     )
-                HistoryState.Footer.Retry ->
+                is LoadState.Error ->
                     OutlinedButton(
                         onClick = onRetry,
                         modifier = Modifier.testTag("history-more-retry"),
                     ) {
                         Text("Load More")
                     }
-                HistoryState.Footer.None -> Unit
+                is LoadState.NotLoading -> Unit
             }
         }
     }

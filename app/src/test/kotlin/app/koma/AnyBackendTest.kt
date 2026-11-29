@@ -85,7 +85,10 @@ class AnyBackendTest {
         )
         app.tap("title-status")
         app.tap("status-completed")
-        assertEquals("updateEntry(α-1, Completed)", backend.calls.last())
+        assertEquals(
+            listOf("entry(α-1)", "updateEntry(α-1, Completed)", "entry(α-1)"),
+            backend.calls.takeLast(3),
+        )
 
         // Removed elsewhere while the title screen stays open.
         backend.drop(alpha)
@@ -93,7 +96,10 @@ class AnyBackendTest {
         app.awaitIdle()
         app.tap("title-status")
         app.tap("status-reading")
-        assertEquals("addEntry(α-1, Reading)", backend.calls.last())
+        assertEquals(
+            listOf("entry(α-1)", "addEntry(α-1, Reading)", "entry(α-1)"),
+            backend.calls.takeLast(3),
+        )
         app.text("title-status", "Reading")
     }
 

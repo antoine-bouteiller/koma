@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -15,6 +16,8 @@ import app.koma.source.CatalogSource
 import app.koma.testing.AppHarness
 import app.koma.testing.BATCH
 import app.koma.testing.CHANGES
+import app.koma.testing.COLLECTIONS
+import app.koma.testing.LIBRARY
 import app.koma.testing.SERIES
 import app.koma.testing.TEST_SOURCE
 import app.koma.testing.TestSource
@@ -22,12 +25,15 @@ import app.koma.testing.batch
 import app.koma.testing.changes
 import app.koma.testing.chapter
 import app.koma.testing.chapters
+import app.koma.testing.collection
+import app.koma.testing.collections
 import app.koma.testing.fullSeries
 import app.koma.testing.mangas
 import app.koma.testing.series
 import app.koma.testing.upsert
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -132,6 +138,8 @@ class ChaptersTest {
         app.network.answer("$TEST_SOURCE/manga/a", 200, chapters(chapter("a/1", "Prologue", 1f)))
         app.launch()
         open()
+        app.network.answer("$LIBRARY/1", 200, entryReply("reading"))
+        app.network.answer("$COLLECTIONS/1/collections", 200, collections(collection("ko", "ltr")))
         app.network.answer(
             "$TEST_SOURCE/manga/a",
             200,
@@ -143,6 +151,28 @@ class ChaptersTest {
 
         shows("chapter-a/2", "Chapter 2")
         assertEquals(2, app.network.requested("$TEST_SOURCE/manga/a").size)
+    }
+
+    @Test
+    fun `pulling a title no source is bound to searches no source`() {
+        solo("Test Source" to 77)
+        app.network.answer(FIRST, 200, mangas("a" to "Solo Leveling: Ragnarok"))
+        app.network.answer(SECOND, 200, mangas())
+        app.network.answer("$LIBRARY/1", 200, entryReply("reading"))
+        app.network.answer("$COLLECTIONS/1/collections", 200, collections(collection("ko", "ltr")))
+        app.launch()
+        open()
+        shows("pick-77-a", "Solo Leveling: Ragnarok", "Test Source")
+        app.node("title-content").performScrollToIndex(0)
+        val searches = app.network.requested("$TEST_SOURCE/search").size
+        val requests = app.network.requests.size
+
+        app.node("title-content").performTouchInput { swipeDown(top + height / 4, bottom) }
+        app.awaitIdle()
+
+        shows("pick-77-a", "Solo Leveling: Ragnarok", "Test Source")
+        assertEquals(searches, app.network.requested("$TEST_SOURCE/search").size)
+        assertTrue(app.network.requests.drop(requests).any { it.url == "$LIBRARY/1" })
     }
 
     @Test

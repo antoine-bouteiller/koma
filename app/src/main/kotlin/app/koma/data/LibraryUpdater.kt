@@ -3,13 +3,11 @@ package app.koma.data
 import java.time.Clock
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 private val FOLLOWED = setOf(ListStatus.Reading, ListStatus.Rereading)
 private const val CHAPTERS_UPDATED = "chapters_updated_at"
@@ -63,11 +61,12 @@ class LibraryUpdater(
         _syncing.value = true
         _syncFailed.value = false
         try {
-            val synced = coroutineScope {
-                // Newer reads reorder the shelves; without them, they keep their order.
-                launch { failed { history.syncNewer() } }
-                !failed { library.sync() }
-            }
+            val generation = store.generation
+            failed { library.flush() }
+            if (store.generation != generation) return false
+            val synced = !failed { library.sync() }
+            if (synced && store.generation == generation) failed { history.syncNewer() }
+            if (store.generation != generation) return false
             _syncFailed.value = !synced
             return synced
         } finally {
@@ -102,7 +101,7 @@ class LibraryUpdater(
             if (generation != store.generation) return none
             onTitle(ChapterUpdate(item.media.title, index + 1, items.size))
             try {
-                val chapters = update(item.media.ref, refresh = item.status in FOLLOWED)
+                val chapters = update(item.media.ref, refresh = item.status in FOLLOWED, generation)
                 when {
                     chapters == null -> unmatched += item.media.title
                     chapters.isNotEmpty() -> found += FoundChapters(item.media.title, chapters)
@@ -123,10 +122,11 @@ class LibraryUpdater(
     }
 
     /** The names of the chapters found on the title; null when no source binds it. */
-    private suspend fun update(ref: MediaRef, refresh: Boolean): List<String>? {
+    private suspend fun update(ref: MediaRef, refresh: Boolean, generation: Int): List<String>? {
         val binding =
             sources.binding(ref).first() ?: sources.resolve(media.loadDetails(ref)) ?: return null
-        val found = sources.newChapters(binding, refresh).orEmpty()
+        if (store.generation != generation) return emptyList()
+        val found = sources.newChapters(binding, refresh, generation).orEmpty()
         if (found.isEmpty()) return emptyList()
         val excluded = sources.excludedScanlators(ref).first()
         val shown = withoutOutdatedParts(sources.chapters(binding).orEmpty()).map { it.url }.toSet()

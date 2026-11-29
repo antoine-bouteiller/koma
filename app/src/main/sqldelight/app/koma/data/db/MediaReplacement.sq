@@ -1,5 +1,7 @@
--- Public identity data, kept across sign-outs so late replies still resolve merged ids.
-CREATE TABLE IF NOT EXISTS media_redirect (backend TEXT NOT NULL, media_id TEXT NOT NULL, survivor_id TEXT NOT NULL, PRIMARY KEY (backend, media_id));
+CREATE TABLE media_redirect (
+  backend TEXT NOT NULL, media_id TEXT NOT NULL, survivor_id TEXT NOT NULL,
+  PRIMARY KEY (backend, media_id)
+);
 
 survivor:
 SELECT survivor_id FROM media_redirect WHERE backend = ? AND media_id = ?;
@@ -19,11 +21,22 @@ DELETE FROM library_entry WHERE backend = ? AND media_id = ?;
 deleteMedia:
 DELETE FROM media WHERE backend = ? AND id = ?;
 
-deleteDetails:
-DELETE FROM media_details WHERE backend = ? AND id = ?;
+replaceHistory:
+UPDATE history_row SET media_id = :survivor WHERE backend = :backend AND media_id = :old AND local = 0;
 
-replaceEvents:
-UPDATE read_event SET media_id = :survivor WHERE backend = :backend AND media_id = :old;
+mergeLocalRuns:
+INSERT OR REPLACE INTO history_row (backend,id,media_id,day,newest_at,oldest_at,from_chapter,to_chapter,local)
+SELECT o.backend, 'local:' || :survivor || ':' || o.day, :survivor, o.day,
+  max(o.newest_at, coalesce(s.newest_at, o.newest_at)),
+  min(o.oldest_at, coalesce(s.oldest_at, o.oldest_at)),
+  CASE WHEN s.oldest_at <= o.oldest_at THEN s.from_chapter ELSE o.from_chapter END,
+  max(o.to_chapter, coalesce(s.to_chapter, o.to_chapter)), 1
+FROM history_row o
+LEFT JOIN history_row s ON s.backend = o.backend AND s.id = 'local:' || :survivor || ':' || o.day
+WHERE o.backend = :backend AND o.media_id = :old AND o.local = 1;
+
+deleteLocalRuns:
+DELETE FROM history_row WHERE backend = ? AND media_id = ? AND local = 1;
 
 replaceBinding:
 UPDATE OR IGNORE binding SET media_id = :survivor WHERE backend = :backend AND media_id = :old;
@@ -31,23 +44,24 @@ UPDATE OR IGNORE binding SET media_id = :survivor WHERE backend = :backend AND m
 deleteBinding:
 DELETE FROM binding WHERE backend = ? AND media_id = ?;
 
-replaceUnmatched:
-UPDATE OR IGNORE unmatched SET media_id = :survivor WHERE backend = :backend AND media_id = :old;
-
-deleteUnmatched:
-DELETE FROM unmatched WHERE backend = ? AND media_id = ?;
-
 replaceExcluded:
 UPDATE OR IGNORE excluded_scanlator SET media_id = :survivor WHERE backend = :backend AND media_id = :old;
 
 deleteExcluded:
 DELETE FROM excluded_scanlator WHERE backend = ? AND media_id = ?;
 
-replaceOutbox:
-UPDATE OR IGNORE progress_outbox SET media_id = :survivor WHERE backend = :backend AND media_id = :old;
+mergePending:
+INSERT OR REPLACE INTO pending_write (backend,media_id,status,progress,score,revision,queued_at)
+SELECT o.backend, :survivor, coalesce(s.status, o.status),
+  CASE WHEN s.progress > o.progress THEN s.progress ELSE coalesce(o.progress, s.progress) END,
+  coalesce(s.score, o.score), max(coalesce(s.revision, 0), o.revision) + 1,
+  min(coalesce(s.queued_at, o.queued_at), o.queued_at)
+FROM pending_write o
+LEFT JOIN pending_write s ON s.backend = o.backend AND s.media_id = :survivor
+WHERE o.backend = :backend AND o.media_id = :old;
 
-deleteOutbox:
-DELETE FROM progress_outbox WHERE backend = ? AND media_id = ?;
+deletePending:
+DELETE FROM pending_write WHERE backend = ? AND media_id = ?;
 
 replaceMode:
 UPDATE OR IGNORE reading_mode SET media_id = :survivor WHERE backend = :backend AND media_id = :old;
@@ -55,11 +69,15 @@ UPDATE OR IGNORE reading_mode SET media_id = :survivor WHERE backend = :backend 
 deleteMode:
 DELETE FROM reading_mode WHERE backend = ? AND media_id = ?;
 
-replaceLastRead:
-UPDATE OR IGNORE last_read SET media_id = :survivor WHERE backend = :backend AND media_id = :old;
+mergeActivity:
+INSERT OR REPLACE INTO title_activity (backend,media_id,read_at,chapter,page)
+SELECT o.backend, :survivor,
+  CASE WHEN s.read_at > o.read_at THEN s.read_at ELSE coalesce(o.read_at, s.read_at) END,
+  CASE WHEN s.media_id IS NULL THEN o.chapter ELSE s.chapter END,
+  CASE WHEN s.media_id IS NULL THEN o.page ELSE s.page END
+FROM title_activity o
+LEFT JOIN title_activity s ON s.backend = o.backend AND s.media_id = :survivor
+WHERE o.backend = :backend AND o.media_id = :old;
 
-deleteLastRead:
-DELETE FROM last_read WHERE backend = ? AND media_id = ?;
-
-deleteCache:
-DELETE FROM cache WHERE key = ?;
+deleteActivity:
+DELETE FROM title_activity WHERE backend = ? AND media_id = ?;

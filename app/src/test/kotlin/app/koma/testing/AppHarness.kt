@@ -23,15 +23,15 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import app.cash.sqldelight.db.SqlDriver
-import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.koma.AppContainer
+import app.koma.DATABASE
 import app.koma.data.AutoUpdate
 import app.koma.data.Backend
 import app.koma.data.FoundChapters
-import app.koma.data.KomaDatabase
 import app.koma.data.UpdateStep
 import app.koma.data.httpClient
 import app.koma.data.mangabaka.MangaBakaBackend
+import app.koma.openKomaDriver
 import app.koma.source.CatalogSource
 import app.koma.ui.KomaApp
 import coil3.ImageLoader
@@ -49,6 +49,7 @@ import java.time.ZoneOffset
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -88,6 +89,8 @@ class AppHarness : TestRule {
     val found = CopyOnWriteArrayList<List<FoundChapters>>()
     /** Each schedule handed to Android for the automatic library update, in order. */
     val scheduled = CopyOnWriteArrayList<AutoUpdate>()
+    /** How many times the app asked WorkManager to run the outbox flush. */
+    val outboxScheduled = AtomicInteger()
     /** The image URLs the app asked for. */
     val images = CopyOnWriteArrayList<String>()
     var image: suspend (ImageRequest) -> ImageResult = { request ->
@@ -109,9 +112,9 @@ class AppHarness : TestRule {
     val container: AppContainer
         get() = checkNotNull(running) { "The app is not running." }
 
-    /** The database file, which a test may write before [launch]. */
+    /** The store's file, which the app creates at [launch]. */
     val database: File
-        get() = folder.root.resolve("koma.db")
+        get() = folder.root.resolve(DATABASE)
 
     override fun apply(base: Statement, description: Description): Statement =
         RuleChain.outerRule(folder)
@@ -135,7 +138,7 @@ class AppHarness : TestRule {
         val http =
             httpClient().newBuilder().dispatcher(Dispatcher(Inline)).addInterceptor(network).build()
         val clock = Clock.fixed(epoch, ZoneOffset.UTC)
-        val sql = AndroidSqliteDriver(KomaDatabase.Schema, context, database.absolutePath)
+        val sql = openKomaDriver(context, folder.root)
         driver = sql
         lateinit var built: AppContainer
         var update: Job? = null
@@ -179,6 +182,7 @@ class AppHarness : TestRule {
                     }
                 },
                 scheduleLibraryUpdate = scheduled::add,
+                scheduleOutbox = { outboxScheduled.incrementAndGet() },
                 work = Dispatchers.Main,
             )
         return built
@@ -270,6 +274,9 @@ class AppHarness : TestRule {
         awaitIdle()
         return checkNotNull(result).getOrThrow()
     }
+
+    /** Runs the outbox flush as [app.koma.OutboxWorker] does; false asks for a retry. */
+    fun runOutbox(): Boolean = work { container.flushOutbox() }
 
     fun node(tag: String): SemanticsNodeInteraction = compose.onNodeWithTag(tag)
 

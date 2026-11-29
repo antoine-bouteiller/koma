@@ -7,9 +7,6 @@ import java.io.IOException
 import java.time.Clock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.encodeToString
-
-internal fun directionKey(ref: MediaRef) = "reading_direction:${ref.backend.name}:${ref.id}"
 
 enum class ReadingMode {
     LongStrip,
@@ -85,10 +82,10 @@ class ReaderRepository(
             store.read {
                 val target = canonical(session.ref)
                 val saved =
-                    readerQueries.position(target.backend.name, target.id).executeAsOneOrNull()
+                    titleActivityQueries.one(target.backend.name, target.id).executeAsOneOrNull()
                 saved?.page?.toInt()?.takeIf {
-                    saved.source == chapter.source.id &&
-                        saved.chapter_url == chapter.chapter.url &&
+                    saved.chapter != null &&
+                        saved.chapter == boundId(target, chapter) &&
                         isNext(target, chapter)
                 }
             }
@@ -97,14 +94,16 @@ class ReaderRepository(
     fun savedPage(ref: MediaRef): Flow<SavedPage?> =
         store.watch({
             listOf(
-                readerQueries.boundPosition(ref.backend.name, ref.id),
+                titleActivityQueries.boundPosition(ref.backend.name, ref.id),
                 mediaReplacementQueries.survivor(ref.backend.name, ref.id),
             )
         }) {
             val target = canonical(ref)
             val row =
-                readerQueries.boundPosition(target.backend.name, target.id).executeAsOneOrNull()
-            row?.chapter_url?.let { url -> row.page?.let { SavedPage(url, it.toInt()) } }
+                titleActivityQueries
+                    .boundPosition(target.backend.name, target.id)
+                    .executeAsOneOrNull()
+            row?.page?.let { SavedPage(row.url, it.toInt()) }
         }
 
     /**
@@ -116,14 +115,10 @@ class ReaderRepository(
         store.write(session.generation) {
             val target = canonical(session.ref)
             if (!isNext(target, chapter)) return@write
-            readerQueries.putPosition(
-                target.backend.name,
-                target.id,
-                clock.millis(),
-                chapter.source.id,
-                chapter.chapter.url,
-                page.toLong(),
-            )
+            val id = boundId(target, chapter) ?: return@write
+            titleActivityQueries.ensure(target.backend.name, target.id)
+            titleActivityQueries.raiseRead(clock.millis(), target.backend.name, target.id)
+            titleActivityQueries.savePage(id, page.toLong(), target.backend.name, target.id)
         }
     }
 
@@ -133,13 +128,18 @@ class ReaderRepository(
      */
     suspend fun finish(session: ReaderSession, chapter: ReaderChapter) {
         val progress = chapterNumber(chapter.chapter.chapter_number) ?: return
-        store.write(session.generation) {
-            val target = canonical(session.ref)
-            if (progress > storedProgress(target))
-                readerQueries.putRead(target.backend.name, target.id, clock.millis())
-        }
         library.queueProgress(session.ref, progress, session.generation)
     }
+
+    private fun KomaDatabase.boundId(target: MediaRef, chapter: ReaderChapter): Long? =
+        titleActivityQueries
+            .boundChapter(
+                target.backend.name,
+                target.id,
+                chapter.source.id,
+                chapter.chapter.url,
+            )
+            .executeAsOneOrNull()
 
     private fun KomaDatabase.isNext(target: MediaRef, chapter: ReaderChapter): Boolean =
         nextChapter(chapter.shownChapters, storedProgress(target))?.url == chapter.chapter.url
@@ -173,11 +173,16 @@ class ReaderRepository(
     }
 
     private suspend fun direction(ref: MediaRef): ReadingDirection? {
-        val stored = store.read { cacheQueries.one(directionKey(ref)).executeAsOneOrNull() }
+        val stored = store.read {
+            mediaQueries.direction(ref.backend.name, ref.id).executeAsOneOrNull()?.direction
+        }
         if (stored != null) {
-            try {
-                return json.decodeFromString<ReadingDirection?>(stored.json)
-            } catch (_: IllegalArgumentException) {}
+            if (stored == "Unknown") return null
+            ReadingDirection.entries
+                .find { it.name == stored }
+                ?.let {
+                    return it
+                }
         }
         val answer =
             try {
@@ -187,7 +192,7 @@ class ReaderRepository(
             }
         store.write {
             if (canonical(ref) == ref) {
-                cacheQueries.put(directionKey(ref), json.encodeToString(answer), clock.millis())
+                mediaQueries.setDirection(answer?.name ?: "Unknown", ref.backend.name, ref.id)
             }
         }
         return answer

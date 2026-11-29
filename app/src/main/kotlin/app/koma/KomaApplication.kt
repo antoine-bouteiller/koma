@@ -1,8 +1,11 @@
 package app.koma
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import androidx.sqlite.db.SupportSQLiteDatabase
+import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.koma.auth.CustomTabBrowser
 import app.koma.auth.KeystoreSecretStore
@@ -16,6 +19,7 @@ import app.koma.source.sources
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.serviceLoaderEnabled
+import java.io.File
 import java.time.Clock
 import java.time.ZoneId
 
@@ -38,7 +42,7 @@ class KomaApplication : Application() {
                         add(BundledImageDecoder.Factory())
                     }
                     .build(),
-            driver = AndroidSqliteDriver(KomaDatabase.Schema, this, "koma.db"),
+            driver = openKomaDriver(this),
             backend = MangaBakaBackend(http, KeystoreSecretStore(this), browser, clock),
             sources = sources(),
             preferences = SharedPreferenceStore(this),
@@ -58,6 +62,25 @@ class KomaApplication : Application() {
             },
             startLibraryUpdate = { LibraryUpdateWorker.start(this) },
             scheduleLibraryUpdate = { LibraryUpdateWorker.schedule(this, it) },
+            scheduleOutbox = { OutboxWorker.schedule(this) },
         )
     }
 }
+
+internal const val DATABASE = "koma.db"
+
+internal fun openKomaDriver(
+    context: Context,
+    directory: File = context.getDatabasePath(DATABASE).parentFile!!,
+): SqlDriver =
+    AndroidSqliteDriver(
+        KomaDatabase.Schema,
+        context,
+        File(directory, DATABASE).absolutePath,
+        callback =
+            object : AndroidSqliteDriver.Callback(KomaDatabase.Schema) {
+                override fun onConfigure(db: SupportSQLiteDatabase) {
+                    db.setForeignKeyConstraintsEnabled(true)
+                }
+            },
+    )

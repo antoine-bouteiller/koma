@@ -3,7 +3,7 @@ title: Koma sources
 kind: umbrella
 status: amended
 author: Antoine Bouteiller
-date: 2026-11-28
+date: 2026-11-29
 module:
   - app/src/main/kotlin/app/koma/source/
   - app/src/main/kotlin/eu/kanade/tachiyomi/source/
@@ -48,14 +48,19 @@ proves the match before binding it.
 
 | Decision | Choice | Rationale |
 | --- | --- | --- |
-| `[KD-11.1]` Title to source binding | On first read, try the user's ordered preferred sources. A source with a `Finder` binds only what its finder answers. A source without one is searched with every backend title variant and binds on an exact normalized title match. When no source binds, the title screen shows ranked search candidates from every source. The binding is editable from the title screen when Koma lists more than one source. `[CT-19.1]` gives the algorithm. | A backend id proves the match, so a same-titled novel or edition never binds. Title matching stays for sources without ids. Finders live in Koma, so copied extensions stay as upstream ships them. |
+| `[KD-11.1]` Title to source binding | On first read, try the user's ordered preferred sources. A source with a `Finder` binds only what its finder answers. A source without one is searched with every backend title variant and binds on an exact normalized title match. When no source binds, the title screen shows ranked search candidates from every source. The binding is editable from the title screen when Koma lists more than one source. `[CT-19.2]` gives the algorithm. | A backend id proves the match, so a same-titled novel or edition never binds. Title matching stays for sources without ids. Finders live in Koma, so copied extensions stay as upstream ships them. |
 | `[KD-18.2]` Sources | Mihon's extension API, at the version keiyoushi's extensions build against. Koma ships the `eu.kanade.tachiyomi.source` and `eu.kanade.tachiyomi.network` packages, and the keiyoushi helper packages a copied extension imports (`[CT-18]`). v1 copies the extensions it uses from `keiyoushi/extensions-source` into `app/src/main/kotlin/eu/kanade/tachiyomi/extension/`, and lists them in `app/src/main/kotlin/app/koma/source/Sources.kt`. v1 lists Atsumaru only. | A copied extension builds with few or no edits and stays comparable with upstream. The same API can later load installed extension APKs (`[NG-3.1]`). Atsumaru's JSON API answers plain HTTPS with no Cloudflare challenge, and its 33,632 series (2026-11-18) cover the titles the user reads. |
-| `[KD-32]` Chapter store | A source manga's chapter list is stored on its first load, and the title screen shows the stored list. Only a library update (`[CT-22.2]`) or a pull on the title screen fetches it again. A library update refetches the titles filed `Reading` or `Rereading`, and fetches any other title's list only until one is stored. | Mihon's model: opening a title costs no source request, and the titles being read stay current. Titles the user does not follow cost one request in total. `LibraryUpdater` holds no screen state, so a periodic job can run it unchanged. |
-| `[KD-33]` Unread badge | Each Library cover shows how many chapters its title screen shows unread (`doc/architecture/specs/reader.spec.md` `[CT-5.1]`): chapters of hidden scanlators are left out, and an unnumbered chapter counts. A title with none unread, or without a stored chapter list, shows no badge. The count is derived from the stored chapters and the library entry's progress, never stored. Only the Library shows it. | Mihon's model: the library tells which titles have chapters to read without opening them. Deriving the count follows `[KD-13]`, so it follows progress edited elsewhere and the next library update. |
-| `[KD-34]` Unmatched titles | A title no source binds is stored as unmatched, and storing a binding clears it. A library update still searches it each time (`[C-15]`), and notifies the titles it found no source for once it ends. Each unmatched Library cover shows a red error badge in place of its unread count. A failed request marks nothing. | Mihon's model: a library update reports the titles it could not update. The badge tells which titles need a binding picked on their title screen without opening each one. |
-| `[KD-35]` New chapters | A refetch that lists chapters the stored list lacked stores each as found, at the time it found it; a manga's first fetch finds none. The Updates tab lists the found chapters of library titles, without hidden scanlators', and tapping one opens its title. A library update then notifies the chapters it found, by title; a title screen's pull notifies nothing. Sign-out forgets the found chapters. | Mihon's model: the Updates tab gathers what each update brought, and a notification tells of it without opening the app. A first fetch lists a title's whole history, which is not news. The user pulling a title already sees its new chapters. |
+| ~~`[KD-32]` Chapter store~~ | ~~A source manga's chapter list is stored on its first load, and the title screen shows the stored list. Only a library update (`[CT-22.2]`) or a pull on the title screen fetches it again. A library update refetches the titles filed `Reading` or `Rereading`, and fetches any other title's list only until one is stored.~~ | ~~Mihon's model: opening a title costs no source request, and the titles being read stay current. Titles the user does not follow cost one request in total. `LibraryUpdater` holds no screen state, so a periodic job can run it unchanged.~~ |
+| `[KD-32.1]` Chapter store | A source manga's chapter list is stored on its first load, and the title screen shows the stored list. Only a library update (`[CT-22.3]`) or a pull on the title screen fetches it again; the pull first refreshes the title's backend data (`doc/architecture/specs/app.spec.md` `[CT-13]`). A library update refetches the titles filed `Reading` or `Rereading`, and fetches any other title's list only until one is stored. | Mihon's model: opening a title costs no source request, and the titles being read stay current. Titles the user does not follow cost one request in total. A title pull refreshes the title fully, backend and source; stored details stop being permanent. `LibraryUpdater` holds no screen state, so a periodic job can run it unchanged. |
+| ~~`[KD-33]` Unread badge~~ | ~~Each Library cover shows how many chapters its title screen shows unread (`doc/architecture/specs/reader.spec.md` `[CT-5.1]`): chapters of hidden scanlators are left out, and an unnumbered chapter counts. A title with none unread, or without a stored chapter list, shows no badge. The count is derived from the stored chapters and the library entry's progress, never stored. Only the Library shows it.~~ | ~~Mihon's model: the library tells which titles have chapters to read without opening them. Deriving the count follows `[KD-13]`, so it follows progress edited elsewhere and the next library update.~~ |
+| `[KD-33.1]` Unread badge | Each Library cover shows how many chapters its title screen shows unread (`doc/architecture/specs/reader.spec.md` `[CT-5.2]`): chapters of hidden scanlators are left out, and an unnumbered chapter counts. A title with none unread, or without a stored chapter list, shows no badge. The count is derived from the stored chapters and the title's overlay progress by one SQL aggregate, `LibraryRepository.badges` (`doc/architecture/specs/app.spec.md` `[CT-10.6]`), never stored. Only the Library shows it. | Mihon's model: the library tells which titles have chapters to read without opening them. Deriving the count follows `[KD-13]`, so it follows progress edited elsewhere and the next library update. |
+| ~~`[KD-34]` Unmatched titles~~ | ~~A title no source binds is stored as unmatched, and storing a binding clears it. A library update still searches it each time (`[C-15]`), and notifies the titles it found no source for once it ends. Each unmatched Library cover shows a red error badge in place of its unread count. A failed request marks nothing.~~ | ~~Mihon's model: a library update reports the titles it could not update. The badge tells which titles need a binding picked on their title screen without opening each one.~~ |
+| `[KD-34.1]` Unmatched titles | A title no source binds is stored as a binding with no source manga, and storing a binding replaces it. A library update still searches it each time (`[C-15]`), and notifies the titles it found no source for once it ends. Each unmatched Library cover shows a red error badge in place of its unread count. A failed request marks nothing. | Mihon's model: a library update reports the titles it could not update. The badge tells which titles need a binding picked on their title screen without opening each one. |
+| ~~`[KD-35]` New chapters~~ | ~~A refetch that lists chapters the stored list lacked stores each as found, at the time it found it; a manga's first fetch finds none. The Updates tab lists the found chapters of library titles, without hidden scanlators', and tapping one opens its title. A library update then notifies the chapters it found, by title; a title screen's pull notifies nothing. Sign-out forgets the found chapters.~~ | ~~Mihon's model: the Updates tab gathers what each update brought, and a notification tells of it without opening the app. A first fetch lists a title's whole history, which is not news. The user pulling a title already sees its new chapters.~~ |
+| `[KD-35.1]` New chapters | A refetch that lists chapters the stored list lacked stores each as found (`chapter.found_at`), at the time it found it; a manga's first fetch finds none. The Updates tab lists, page by page, the found chapters of library titles, without hidden scanlators', and tapping one opens its title. A library update then notifies the chapters it found, by title; a title screen's pull notifies nothing. Sign-out forgets the found chapters. | Mihon's model: the Updates tab gathers what each update brought, and a notification tells of it without opening the app. A first fetch lists a title's whole history, which is not news. The user pulling a title already sees its new chapters. |
 | `[KD-36]` Outdated part chapters | A chapter whose number is not whole, as 126.1, is hidden once the stored list holds a chapter of a later whole number, as 127 or 127.5, whatever its scanlator. While none does, as with 126.1 and 126.2 the latest, it shows. The title screen, the unread badge, the Updates tab and the new-chapters notification leave hidden ones out. | Sources often list a hiatus or delay notice as a part chapter, which a later chapter makes stale. Hiding it everywhere keeps the badge and the Updates tab equal to what the title screen shows. |
-| `[KD-37]` Automatic updates | The Settings tab's Library page sets "Automatic updates": an interval, Off by default, and the restrictions Wi-Fi only (on by default), while charging, and battery not low. Set, the library update (`[CT-22.2]`) runs every interval as a WorkManager periodic work whose constraints are the restrictions and a network connection; a run due while one fails waits until all hold. Each run is what a pull runs: it syncs the library and the newer reads, then updates the chapters once the library synced. A pull ignores the restrictions. | Mihon's model: the library stays current without opening the app, on the user's terms. WorkManager defers a due run until its constraints hold rather than skipping it. |
+| ~~`[KD-37]` Automatic updates~~ | ~~The Settings tab's Library page sets "Automatic updates": an interval, Off by default, and the restrictions Wi-Fi only (on by default), while charging, and battery not low. Set, the library update (`[CT-22.2]`) runs every interval as a WorkManager periodic work whose constraints are the restrictions and a network connection; a run due while one fails waits until all hold. Each run is what a pull runs: it syncs the library and the newer reads, then updates the chapters once the library synced. A pull ignores the restrictions.~~ | ~~Mihon's model: the library stays current without opening the app, on the user's terms. WorkManager defers a due run until its constraints hold rather than skipping it.~~ |
+| `[KD-37.1]` Automatic updates | The Settings tab's Library page sets "Automatic updates": an interval, Off by default, and the restrictions Wi-Fi only (on by default), while charging, and battery not low. Set, the library update (`[CT-22.3]`) runs every interval as a WorkManager periodic work whose constraints are the restrictions and a network connection; a run due while one fails waits until all hold. Each run is what a pull runs: it flushes queued writes, syncs the library and the newer reads, then updates the chapters once the library synced. A pull ignores the restrictions. | Mihon's model: the library stays current without opening the app, on the user's terms. WorkManager defers a due run until its constraints hold rather than skipping it. |
 | `[KD-28]` Source runtime | Koma has no KSP processor and no Mihon app around the extension. It writes by hand what keiyoushi's build generates (`[CT-18]`), and registers in Injekt what Mihon's app provides: the `Application`, a `NetworkHelper` over `AppContainer.http`, and a `Json`. | The copied `KeiSource` and helpers read these through Injekt and check the client's interceptors by class name, so they run unchanged. |
 
 | Leaf | Module |
@@ -69,10 +74,15 @@ proves the match before binding it.
 - `[SO-13]` A title binds without a prompt to a source without a finder when that source answers
   one of the title's variants, whatever its case, accents and punctuation. — demonstrated by
   `[VC-19]`
-- `[SO-14]` A title opens with the chapters last stored for it, without a source request. A library
+- ~~`[SO-14]` A title opens with the chapters last stored for it, without a source request. A library
   update fetches the chapters of every title being read, and those of other titles once. A launch
   over a synced library sends no library or chapter request. — demonstrated by `[VC-20]`,
-  `[VC-21]`
+  `[VC-21]`~~
+- `[SO-14.1]` A title opens with the chapters last stored for it, without a source request. A
+  library update fetches the chapters of every title being read, and those of other titles once. A
+  launch over a synced library sends no library or chapter request. A title pull refreshes that
+  title's backend data and its source chapters, and a chapter keeps its id and saved page across a
+  refetch that reorders the list. — demonstrated by `[VC-20]`, `[VC-21]`, `[VC-29]`, `[VC-31]`
 - `[SO-15]` The library's refresh indicator shows only while the library syncs. A notification
   shows from the start of the update: the sync, then each title whose chapters it fetches, by name
   and position. — demonstrated by `[VC-22]`
@@ -82,9 +92,13 @@ proves the match before binding it.
   show an error badge until a source binds them. — demonstrated by `[VC-24]`
 - ~~`[SO-18]` A library update notifies the chapters it adds to a title's stored list, and the
   Updates tab lists them by the day they were found. A title's first fetch adds none.~~
-- `[SO-18.1]` A library update notifies the chapters it adds to a title's stored list, and the
+- ~~`[SO-18.1]` A library update notifies the chapters it adds to a title's stored list, and the
   Updates tab lists them by the day they were found, under how long ago the library's chapters last
-  updated. A title's first fetch adds none. — demonstrated by `[VC-25.1]`, `[VC-26]`
+  updated. A title's first fetch adds none. — demonstrated by `[VC-25.1]`, `[VC-26]`~~
+- `[SO-18.2]` A library update notifies the chapters it adds to a title's stored list, and the
+  Updates tab lists them, loaded page by page, by the day they were found, under how long ago the
+  library's chapters last updated. A title's first fetch adds none. — demonstrated by `[VC-25.1]`,
+  `[VC-26]`, `[VC-30]`
 - `[SO-19]` A part chapter, as 126.1, shows only while no later whole chapter is listed: then the
   title screen, the unread badge, the Updates tab and the notification leave it out.
   — demonstrated by `[VC-27]`
@@ -232,7 +246,11 @@ Mihon's versions (`doc/architecture/specs/app.spec.md` `[C-1.1]`):
 `treefmt.nix` excludes `app/src/main/kotlin/eu/kanade/tachiyomi/**` and
 `app/src/main/kotlin/keiyoushi/**`, so `nix fmt` leaves copied code as upstream wrote it.
 
-### [CT-19.1] Source repository
+### ~~[CT-19.1] Source repository~~
+
+~~The repository bound a title through an `unmatched` row and a `chapter_update` row, and stored chapters by position.~~
+
+### [CT-19.2] Source repository
 
 Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/SourceRepository.kt`
 
@@ -262,7 +280,7 @@ class SourceRepository(store: Store, sources: List<CatalogSource>, clock: Clock)
 ```
 
 `AppContainer` builds one from its `sources` and `clock`. The title screen calls `resolve` when it
-first loads a title's chapter list, and `[CT-22.2]` calls it for a library title without a binding. On `null` it lists `candidates`, and picking one calls `bind`. When Koma
+first loads a title's chapter list, and `[CT-22.3]` calls it for a library title without a binding. On `null` it lists `candidates`, and picking one calls `bind`. When Koma
 lists more than one source, the binding action on a bound title also lists `candidates`; with one
 source, the title screen offers no binding action.
 
@@ -275,14 +293,15 @@ Today, Yesterday or "N days ago" up to a week back, else a medium date (`formatR
 
 `resolve(details)`:
 
-1. A stored `binding` row for `details.media.ref` answers it.
+1. A stored `binding` row with a manga for `details.media.ref` answers it.
 2. Sources are tried in `preferred_source` order, then the sources it lacks in `sources()` order.
 3. A source with a finder binds `finder.find(details)`. A source without one searches each variant
    in turn, `getSearchManga(1, variant, FilterList())`, and binds the first hit whose normalized
    title equals a normalized variant.
-4. The first manga bound is stored as `(backend, media_id, source.id, manga.url, manga.title)` and
-   answered. When no source binds one, `resolve` stores an `unmatched` row for the media and
-   answers `null`. Storing a binding, through `resolve` or `bind`, deletes that row.
+4. The first manga bound is stored as a `source_manga` row `(source.id, manga.url, manga.title)`,
+   upserted, with a `binding` row pointing at it, and answered. When no source binds one, `resolve`
+   stores a `binding` row with no manga for the media and answers `null`. Storing a binding,
+   through `resolve` or `bind`, replaces that row.
 
 A failed request ends `resolve` with its exception and stores nothing, so the next opening retries.
 
@@ -303,73 +322,80 @@ fun normalize(title: String): String =
 the order step 2 gives, and each source's hits in the order it answers them. A source whose search
 fails is left out.
 
-`chapters` answers the list `[CT-13.1]` stores for `(source, mangaUrl)`. Without one, or with
-`refresh`, it runs `[CT-2.3]`'s chapter load and replaces the stored list with its answer. A failed
-load stores nothing. It holds a lock per `(source, mangaUrl)` for the whole call, so two loads of
+`chapters` answers the list `[CT-13.2]` stores for `(source, mangaUrl)`, by `position`. Without
+one (`listed_at` null), or with `refresh`, it runs `[CT-2.3]`'s chapter load and stores its
+answer: chapters are upserted by `(manga, url)` and keep their ids, `position` and `outdated` are
+updated for the whole list, chapters no longer listed are deleted (`[C-16]`), and `listed_at` is
+set. A failed load stores nothing. It holds a lock per `(source, mangaUrl)` for the whole call, so two loads of
 one binding, such as a title opened during a library update, run in turn instead of failing, and
 the second reads what the first stored.
 
-A fetch that replaces a stored list stores each chapter whose `url` the stored list lacked as a
-`chapter_update` row found at `clock.millis()`. A fetch with no stored list, the manga's first,
-stores none. `newChapters` answers the chapters a fetch stored as found, and none when it read the
+A fetch that replaces a stored list sets `found_at` to `clock.millis()` on each chapter whose
+`url` the stored list lacked. A fetch with no stored list, the manga's first, sets none. `newChapters` answers the chapters a fetch stored as found, and none when it read the
 stored list.
 
-### [CT-13.1] Source store
+### ~~[CT-13.1] Source store~~
+
+~~`binding`, `preferred_source`, `chapter`, `chapter_list`, `excluded_scanlator`, `unmatched` and `chapter_update` were keyed by source and manga url, through additive migrations `6.sqm` to `10.sqm`.~~
+
+### [CT-13.2] Source store
 
 Kind: schema · Anchor: `app/src/main/sqldelight/app/koma/data/db/Binding.sq`
 
 ```sql
-create table binding (
-  backend text not null, media_id text not null,
-  source integer not null, manga_url text not null, title text not null,
-  primary key (backend, media_id)
+-- Public: kept across sign-outs, except chapter.found_at.
+CREATE TABLE source_manga (
+  id INTEGER PRIMARY KEY,
+  source INTEGER NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL,
+  listed_at INTEGER,                          -- last chapter fetch; null before the first
+  UNIQUE (source, url)
 );
-create table preferred_source (source integer primary key, position integer not null);
-create table chapter (
-  source integer not null, manga_url text not null, position integer not null,
-  url text not null, name text not null, scanlator text, number real not null,
-  uploaded integer not null,
-  primary key (source, manga_url, position)
+CREATE TABLE chapter (
+  id INTEGER PRIMARY KEY,
+  manga INTEGER NOT NULL REFERENCES source_manga (id) ON DELETE CASCADE,
+  url TEXT NOT NULL, name TEXT NOT NULL, scanlator TEXT,
+  number REAL,                                -- chapterNumber(); null when the source gives none
+  uploaded INTEGER NOT NULL,
+  position INTEGER NOT NULL,                  -- the source's order, 0 first
+  outdated INTEGER NOT NULL,                  -- withoutOutdatedParts hides it
+  found_at INTEGER,                           -- user data: first listed by a refetch
+  UNIQUE (manga, url)
 );
-create table chapter_list (
-  source integer not null, manga_url text not null,
-  primary key (source, manga_url)
+CREATE INDEX chapter_order ON chapter (manga, position);
+CREATE INDEX chapter_found ON chapter (found_at DESC) WHERE found_at IS NOT NULL;
+CREATE TABLE binding (
+  backend TEXT NOT NULL, media_id TEXT NOT NULL,
+  manga INTEGER REFERENCES source_manga (id), -- null: no source bound on the last search
+  PRIMARY KEY (backend, media_id)
 );
-create table excluded_scanlator (
-  backend text not null, media_id text not null, scanlator text not null,
-  primary key (backend, media_id, scanlator)
-);
-create table unmatched (
-  backend text not null, media_id text not null,
-  primary key (backend, media_id)
-);
-create table chapter_update (
-  source integer not null, manga_url text not null, url text not null,
-  found_at integer not null,
-  primary key (source, manga_url, url)
+CREATE TABLE preferred_source (source INTEGER PRIMARY KEY, position INTEGER NOT NULL);
+CREATE TABLE excluded_scanlator (
+  backend TEXT NOT NULL, media_id TEXT NOT NULL, scanlator TEXT NOT NULL,
+  PRIMARY KEY (backend, media_id, scanlator)
 );
 ```
 
-`source` is Mihon's `Source.id`. The tables extend `doc/architecture/specs/app.spec.md`
-`[CT-4.5]` through additive migrations: `6.sqm` adds `binding` and `preferred_source`, whose queries
-live in `Binding.sq`, and `7.sqm` adds `chapter` and `chapter_list`, whose queries live in
-`Chapter.sq`, `8.sqm` adds `excluded_scanlator`, whose queries live in `ExcludedScanlator.sq`,
-`9.sqm` adds `unmatched`, whose queries live in `Binding.sq`, and `10.sqm` adds `chapter_update`,
-whose queries live in `Chapter.sq`. All but `chapter_update` keep data that sign-out leaves in
-place; `Store.clearUserData` clears `chapter_update`. v1 writes no
-`preferred_source` row, so sources are tried in `sources()` order.
+`source` is Mihon's `Source.id`. The tables belong to schema version 1 of `koma.db`
+(`doc/architecture/specs/app.spec.md` `[CT-4.6]`), and their queries live in `Binding.sq`,
+`Chapter.sq` and `ExcludedScanlator.sq`. Sign-out leaves them in place; `Store.clearUserData` only
+sets every `chapter.found_at` to null (`[KD-35.1]`). v1 writes no `preferred_source` row, so
+sources are tried in `sources()` order.
 
-`chapter` holds a source manga's chapters in the order the source answered them: `SChapter.url`,
-`name`, `scanlator`, `chapter_number` and `date_upload`. A `chapter_list` row marks a manga whose
-list is stored, so a manga with no chapters is not fetched again.
+`chapter` holds a source manga's chapters with `SChapter`'s `url`, `name`, `scanlator`,
+`chapter_number` and `date_upload`, and a local `id` that survives refetches, so the reader's saved
+page and later downloads can reference it. A refetch upserts by `(manga, url)`, updates `position`,
+and deletes the chapters no longer listed. `number` holds `chapterNumber()`'s decimal-string value
+(`doc/architecture/specs/reader.spec.md` `[CT-5.2]`), so SQL compares it to progress exactly.
+`outdated` is recomputed for the whole list on every refetch (`[KD-36]`). A `source_manga` whose
+`listed_at` is set has its list stored, so a manga with no chapters is not fetched again.
+The driver enables `foreign_keys` on open: deleting a `source_manga` deletes its chapters, and
+`title_activity.chapter` is set null when its chapter goes, so a saved page never points at a
+reused id.
 
 `excluded_scanlator` holds the scanlators whose chapters a title hides. It is keyed by title, so a
-binding change keeps it.
-
-`unmatched` holds the media no source bound on its last search (`[KD-34]`).
-
-`chapter_update` holds the chapters a refetch found (`[KD-35]`), keyed like `chapter`, at their
-first finding (epoch ms). A row whose chapter the stored list no longer holds shows nowhere.
+binding change keeps it. A `binding` with no `manga` means no source bound the media on its last
+search (`[KD-34.1]`). `chapter.found_at` holds the first finding of a chapter by a refetch
+(epoch ms, `[KD-35.1]`).
 
 ### ~~[CT-22] Library update~~
 
@@ -380,7 +406,11 @@ screen showed its refresh indicator until it returned.~~
 
 ~~`updateChapters` answered only the titles no source bound, as a `List<String>`.~~
 
-### [CT-22.2] Library update
+### ~~[CT-22.2] Library update~~
+
+~~`LibraryUpdater.refresh` announced Sync, synced the library and the newer reads, then updated the chapters, and `LibraryRepository.unmatched` read the `unmatched` rows.~~
+
+### [CT-22.3] Library update
 
 Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/LibraryUpdater.kt`,
 `app/src/main/kotlin/app/koma/LibraryUpdateWorker.kt`
@@ -390,7 +420,7 @@ package app.koma.data
 
 /** What a library update is doing. */
 sealed interface UpdateStep {
-    data object Sync : UpdateStep    // syncing the library and the newer reads
+    data object Sync : UpdateStep    // flushing queued writes, syncing the library and the newer reads
 }
 
 /** The library title a chapter update is on: the [position]th of [total], counted from 1. */
@@ -408,7 +438,7 @@ class LibraryUpdater(
 ) {
     val syncing: StateFlow<Boolean>      // sync() runs
     val syncFailed: StateFlow<Boolean>   // the last sync() failed
-    suspend fun sync(): Boolean          // library.sync() beside history.syncNewer(); false when the library failed
+    suspend fun sync(): Boolean          // library.flush(), library.sync(), then history.syncNewer(); false when the library failed
     suspend fun refresh(onStep: suspend (UpdateStep) -> Unit = {}): UpdateReport  // announces Sync, sync(), then updateChapters() once it succeeds
     suspend fun updateChapters(onTitle: suspend (ChapterUpdate) -> Unit = {}): UpdateReport
 }
@@ -418,7 +448,10 @@ val startLibraryUpdate: () -> Unit
 ```
 
 `AppContainer` builds the updater as `updater`. Its library sync includes media identity repair
-(`doc/architecture/specs/app.spec.md` `[CT-11]`), so the chapter update reads rewritten bindings.
+(`doc/architecture/specs/app.spec.md` `[CT-11.1]`), so the chapter update reads rewritten bindings.
+It flushes the queued writes first, so the feed already carries the user's writes
+(`doc/architecture/specs/app.spec.md` `[KD-31.2]`); a flush that stops on an `IOException` does not
+fail the update, and its rows stay queued.
 `updateChapters()`:
 
 1. Ends when Koma lists no source.
@@ -451,11 +484,12 @@ the titles, one per line once expanded. Tapping either opens the app. Each updat
 one's. Neither posts without `POST_NOTIFICATIONS`, which `MainActivity` asks for at launch on
 Android 13 and later until it is granted.
 
-`LibraryRepository.unmatched: Flow<Set<MediaRef>>` reads the `unmatched` rows of the backend's
-media. A Library cover whose title it holds shows a badge in `colorScheme.error` with the error icon,
-tagged `unmatched-<id>`, instead of its unread count.
+`LibraryRepository.badges` (`doc/architecture/specs/app.spec.md` `[CT-10.6]`) flags per Library
+title whether no source binds it (`Badge.unmatched`: a `binding` row with no manga). A Library
+cover whose title it flags shows a badge in `colorScheme.error` with the error icon, tagged
+`unmatched-<id>`, instead of its unread count.
 
-The library screen calls `startLibraryUpdate()` as `doc/architecture/specs/app.spec.md` `[KD-31.1]`
+The library screen calls `startLibraryUpdate()` as `doc/architecture/specs/app.spec.md` `[KD-31.2]`
 says. It shows its refresh indicator while `syncing`, and its failed state while the library was
 never synced and `syncFailed`. The periodic work (`[CT-24]`) runs the same worker.
 
@@ -503,7 +537,11 @@ selectable row per interval, tagged `auto-update-<interval name, lowercase>`. It
 ~~The Updates tab listed the found chapters without saying when the library's chapters last
 updated.~~
 
-### [CT-23.1] Updates tab
+### ~~[CT-23.1] Updates tab~~
+
+~~`newChapters` read every `chapter_update` row into a `List`.~~
+
+### [CT-23.2] Updates tab
 
 Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/LibraryRepository.kt`,
 `app/src/main/kotlin/app/koma/updates/`
@@ -514,15 +552,15 @@ package app.koma.data
 /** A chapter a refetch found on [media]: its source's [url] and [name], found at [foundAt] (epoch ms). */
 data class NewChapter(val media: Media, val url: String, val name: String, val foundAt: Long)
 
-// LibraryRepository
-val newChapters: Flow<List<NewChapter>>
+// LibraryRepository: offset-paged from SQLite (doc/architecture/specs/app.spec.md [CT-10.6])
+fun newChapters(): Flow<PagingData<NewChapter>>
 
 // LibraryUpdater
 val lastUpdated: Flow<Instant?>  // null before the first chapter update ends
 ```
 
-`newChapters` reads the `chapter_update` rows whose chapter the stored list still holds, of the
-backend's library titles bound to that manga, without media the backend no longer answers nor the
+`newChapters` pages the stored `chapter` rows with a `found_at`, of the backend's library titles
+bound to their manga, without media the backend no longer answers nor the
 title's hidden scanlators, nor outdated part chapters (`[KD-36]`): newest found first, then by title, each title's in its source's order.
 
 `updateChapters()` stores when it went through every title as the `meta` row
@@ -612,6 +650,17 @@ Source tests stub each source's API with `FakeNetwork`, through the client sourc
   files the completed title `reading` and a scheduled run follows, then both titles' chapters are
   refetched; when the feed fails, the run fetches no chapters. — demonstrates `[SO-20]`
 
+- `[VC-29]` Given stored details titled "Old", when the title is pulled and the stub answers "New"
+  with one more source chapter, then the screen shows "New" and the chapter, and the requests are
+  exactly the title's replacement lookup, details, entry, collections and the source chapter list.
+  Given a queued write for the title, its `PATCH` precedes them. — demonstrates `[SO-14.1]`
+- `[VC-30]` Given 1,000 stored found chapters, the Updates `PagingData`'s first snapshot
+  (`asSnapshot`) holds fewer than 100 of them, and the Updates tab shows the newest day's header
+  and chapters first. — demonstrates `[SO-18.2]`
+- `[VC-31]` Given chapter 5 left on its second page, when a refetch lists chapter 6 first, then
+  chapter 5 keeps its id and its row still says "Page 2". When a refetch drops chapter 5, its saved
+  page goes with it. — demonstrates `[SO-14.1]`
+
 ## Caveats
 
 - `[C-3.1]` A source behind a Cloudflare challenge, such as Asura Scans or Weeb Central, can pass it
@@ -624,3 +673,5 @@ Source tests stub each source's API with `FakeNetwork`, through the client sourc
   warnings as errors like Koma's own.
 - `[C-15]` A library title no source binds is searched again on every library update, and notified
   again after each one, so a source that later lists it binds it without a prompt.
+- `[C-16]` A chapter the source stops listing is deleted with its saved page. The downloads work
+  decides whether a downloaded chapter outlives its listing.

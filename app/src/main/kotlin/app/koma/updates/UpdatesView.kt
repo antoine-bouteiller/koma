@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +34,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.paging.LoadState
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
 import app.koma.AppContainer
 import app.koma.R
 import app.koma.data.MediaRef
@@ -42,6 +45,12 @@ import app.koma.ui.EmptyState
 import app.koma.ui.TrackHeaderBackdrop
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+
+private enum class UpdatesDisplay {
+    Loading,
+    Empty,
+    Rows,
+}
 
 /** The chapters found on library titles, newest first. [onOpen] opens a title. */
 @Composable
@@ -51,33 +60,40 @@ fun UpdatesView(
     onOpen: (MediaRef) -> Unit,
 ) {
     val model = viewModel { UpdatesViewModel(container) }
-    val state by model.state.collectAsStateWithLifecycle()
+    val rows = model.items.collectAsLazyPagingItems()
+    val time by model.time.collectAsStateWithLifecycle()
+    val state =
+        when {
+            rows.itemCount > 0 -> UpdatesDisplay.Rows
+            rows.loadState.refresh is LoadState.NotLoading -> UpdatesDisplay.Empty
+            else -> UpdatesDisplay.Loading
+        }
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
         state,
         transitionSpec = {
             fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
         },
-        contentKey = { it::class },
         label = "updates",
     ) { shown ->
         when (shown) {
-            is UpdatesState.Rows -> ChapterList(shown, container.images, contentPadding, onOpen)
-            UpdatesState.Empty ->
+            UpdatesDisplay.Rows -> ChapterList(rows, time, container.images, contentPadding, onOpen)
+            UpdatesDisplay.Empty ->
                 EmptyState(
                     R.drawable.ic_notifications,
                     "No new chapters",
                     "New chapters of the titles you follow show up here.",
                     Modifier.padding(contentPadding).testTag("empty-updates"),
                 )
-            UpdatesState.Loading -> Unit
+            UpdatesDisplay.Loading -> Unit
         }
     }
 }
 
 @Composable
 private fun ChapterList(
-    rows: UpdatesState.Rows,
+    rows: LazyPagingItems<UpdatesItem>,
+    time: UpdatesTime,
     images: ImageLoader,
     contentPadding: PaddingValues,
     onOpen: (MediaRef) -> Unit,
@@ -89,11 +105,12 @@ private fun ChapterList(
         contentPadding = contentPadding,
         modifier = Modifier.fillMaxSize().testTag("updates"),
     ) {
-        rows.lastUpdated?.let { item(key = "last-updated") { LastUpdated(it) } }
-        items(rows.items, key = { it.id }) { item ->
-            when (item) {
-                is UpdatesItem.Day -> DayHeader(item, Modifier.animateItem())
+        time.lastUpdated?.let { item(key = "last-updated") { LastUpdated(it) } }
+        items(rows.itemCount, key = rows.itemKey { it.id }) { index ->
+            when (val item = rows[index]) {
+                is UpdatesItem.Day -> DayHeader(item, time.label(item), Modifier.animateItem())
                 is UpdatesItem.Chapter -> ChapterRow(item, images, onOpen, Modifier.animateItem())
+                null -> Unit
             }
         }
     }
@@ -111,9 +128,9 @@ private fun LastUpdated(ago: String) {
 }
 
 @Composable
-private fun DayHeader(day: UpdatesItem.Day, modifier: Modifier) {
+private fun DayHeader(day: UpdatesItem.Day, label: String, modifier: Modifier) {
     Text(
-        day.label,
+        label,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier =

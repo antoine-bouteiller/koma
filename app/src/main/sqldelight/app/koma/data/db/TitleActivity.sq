@@ -1,0 +1,35 @@
+CREATE TABLE title_activity (
+  backend TEXT NOT NULL, media_id TEXT NOT NULL, read_at INTEGER,
+  chapter INTEGER REFERENCES chapter (id) ON DELETE SET NULL, page INTEGER,
+  PRIMARY KEY (backend, media_id)
+);
+
+one:
+SELECT * FROM title_activity WHERE backend = ? AND media_id = ?;
+
+ensure:
+INSERT OR IGNORE INTO title_activity (backend, media_id) VALUES (?, ?);
+
+raiseRead:
+UPDATE title_activity SET read_at = :read_at WHERE backend = :backend AND media_id = :media_id
+AND (read_at IS NULL OR read_at < :read_at);
+
+savePage:
+UPDATE title_activity SET chapter = ?, page = ? WHERE backend = ? AND media_id = ?;
+
+clearPage:
+UPDATE title_activity SET chapter = NULL, page = NULL WHERE backend = ? AND media_id = ?;
+
+boundChapter:
+SELECT c.id FROM binding b JOIN source_manga s ON s.id = b.manga
+JOIN chapter c ON c.manga = s.id
+WHERE b.backend = ? AND b.media_id = ? AND s.source = ? AND c.url = ?;
+
+boundPosition:
+SELECT c.url, a.page FROM title_activity a
+JOIN chapter c ON c.id = a.chapter
+JOIN binding b ON b.backend = a.backend AND b.media_id = a.media_id AND b.manga = c.manga
+WHERE a.backend = ? AND a.media_id = ?;
+
+clear:
+DELETE FROM title_activity;

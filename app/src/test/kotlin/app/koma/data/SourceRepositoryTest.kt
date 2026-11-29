@@ -1,5 +1,7 @@
 package app.koma.data
 
+import androidx.sqlite.db.SupportSQLiteDatabase
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.koma.source.CatalogSource
 import app.koma.source.Finder
@@ -31,7 +33,18 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class SourceRepositoryTest {
     private val driver =
-        AndroidSqliteDriver(KomaDatabase.Schema, RuntimeEnvironment.getApplication(), null)
+        AndroidSqliteDriver(
+            KomaDatabase.Schema,
+            RuntimeEnvironment.getApplication(),
+            null,
+            callback =
+                object : AndroidSqliteDriver.Callback(KomaDatabase.Schema) {
+                    override fun onConfigure(db: SupportSQLiteDatabase) {
+                        super.onConfigure(db)
+                        db.setForeignKeyConstraintsEnabled(true)
+                    }
+                },
+        )
     private val store = Store(KomaDatabase(driver), Dispatchers.Unconfined)
     private val solo = details("Solo Leveling", "Na Honjaman Level Up")
 
@@ -182,6 +195,81 @@ class SourceRepositoryTest {
     }
 
     @Test
+    fun `a refetch keeps a reordered chapter's id and saved page but drops both when it disappears`() =
+        runTest {
+            val source = FakeSource(1).apply { chapterNumbers = listOf(5) }
+            val sources = repository(CatalogSource(source))
+            sources.bind(solo.media.ref, Candidate(1, source.name, manga("a", "Solo Leveling")))
+            val binding = sources.binding(solo.media.ref).first()!!
+            val (backend, mediaId) = solo.media.ref
+            sources.chapters(binding)
+            val id = checkNotNull(sources.chapterId(binding, "a/5"))
+            store.write {
+                titleActivityQueries.ensure(backend.name, mediaId)
+                titleActivityQueries.savePage(id, 1, backend.name, mediaId)
+            }
+
+            source.chapterNumbers = listOf(6, 5)
+            sources.chapters(binding, refresh = true)
+            assertEquals(id, sources.chapterId(binding, "a/5"))
+            assertEquals(
+                1L,
+                store.read {
+                    titleActivityQueries.boundPosition(backend.name, mediaId).executeAsOne().page
+                },
+            )
+
+            source.chapterNumbers = emptyList()
+            sources.chapters(binding, refresh = true)
+            assertNull(sources.chapterId(binding, "a/5"))
+            assertNull(
+                store.read {
+                    titleActivityQueries.one(backend.name, mediaId).executeAsOne().chapter
+                }
+            )
+
+            source.chapterNumbers = listOf(5)
+            sources.chapters(binding, refresh = true)
+            assertNull(
+                store.read {
+                    titleActivityQueries.boundPosition(backend.name, mediaId).executeAsOneOrNull()
+                }
+            )
+        }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a fetch that outlives sign-out stores public chapters but no discoveries`() = runTest {
+        val source = FakeSource(1)
+        val sources = repository(CatalogSource(source))
+        val binding = Binding(1, "a", "Solo Leveling")
+        sources.chapters(binding)
+        val reply = CompletableDeferred<Unit>()
+        source.updating = reply
+        source.chapterNumbers = listOf(2, 1)
+        val found = async { sources.newChapters(binding, refresh = true) }
+        runCurrent()
+        store.clearUserData()
+        reply.complete(Unit)
+
+        assertEquals(emptyList<SChapter>(), found.await())
+        assertEquals(listOf("a/2", "a/1"), sources.chapters(binding)?.map { it.url })
+        val stamped =
+            driver
+                .executeQuery(
+                    null,
+                    "SELECT count(*) FROM chapter WHERE found_at IS NOT NULL",
+                    {
+                        it.next()
+                        QueryResult.Value(it.getLong(0))
+                    },
+                    0,
+                )
+                .value
+        assertEquals(0L, stamped)
+    }
+
+    @Test
     fun `chapters of a source Koma no longer lists answer null`() = runTest {
         assertNull(repository().chapters(Binding(9, "a", "Solo Leveling")))
     }
@@ -207,6 +295,7 @@ private class FakeSource(override val id: Long, vararg answers: Pair<String, Lis
     private val answers = answers.toMap()
     val searches = mutableListOf<String>()
     var failing = false
+    var chapterNumbers = listOf(1)
     /** Holds each chapter load until completed. */
     var updating: CompletableDeferred<Unit>? = null
     private val loading = mutableSetOf<String>()
@@ -236,12 +325,14 @@ private class FakeSource(override val id: Long, vararg answers: Pair<String, Lis
         check(loading.add(manga.url)) { "getMangaUpdate must not be called concurrently" }
         try {
             updating?.await()
-            val chapter =
+            val listed = chapterNumbers.map { number ->
                 SChapter.create().apply {
-                    url = "${manga.url}/1"
-                    name = "Chapter 1"
+                    url = "${manga.url}/$number"
+                    name = "Chapter $number"
+                    chapter_number = number.toFloat()
                 }
-            return SMangaUpdate(manga, listOf(chapter))
+            }
+            return SMangaUpdate(manga, listed)
         } finally {
             loading.remove(manga.url)
         }

@@ -211,11 +211,12 @@ fun KomaApp(container: AppContainer) {
     val session by sessionModel.session.collectAsStateWithLifecycle()
     val signIn by sessionModel.signInView.collectAsStateWithLifecycle()
     val userName by sessionModel.userName.collectAsStateWithLifecycle()
+    val pendingSignOut by sessionModel.pendingSignOut.collectAsStateWithLifecycle()
     val theme by container.theme.settings.collectAsStateWithLifecycle()
     val progressScope = rememberCoroutineScope()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         progressScope.launch(container.work) {
-            if (container.account.sessions.value.signedIn) container.library.flushProgress()
+            container.flushOutbox()
         }
     }
     var tab by rememberSaveable { mutableStateOf(Tab.Library) }
@@ -290,6 +291,9 @@ fun KomaApp(container: AppContainer) {
                                     ),
                                 onSignIn = sessionModel::signIn,
                                 onSignOut = sessionModel::signOut,
+                                pendingSignOut = pendingSignOut,
+                                onCancelSignOut = sessionModel::cancelSignOut,
+                                onConfirmSignOut = sessionModel::confirmSignOut,
                                 onLoadUserName = sessionModel::loadUserName,
                                 contentPadding = contentPadding,
                             )

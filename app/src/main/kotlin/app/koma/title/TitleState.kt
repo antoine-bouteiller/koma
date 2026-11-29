@@ -254,6 +254,7 @@ fun titleState(
             saveFailed?.let { "$backend did not save the ${it.name.lowercase()}. Try again." },
         about =
             when {
+                loadFailed -> About.Failed
                 details != null ->
                     About.Loaded(
                         authors = details.authors.joinToString(", "),
@@ -263,7 +264,6 @@ fun titleState(
                         summary = details.description,
                         tags = shownTags(details.tags),
                     )
-                loadFailed -> About.Failed
                 else -> About.Loading
             },
         ready = colorsReady && (details != null || loadFailed),

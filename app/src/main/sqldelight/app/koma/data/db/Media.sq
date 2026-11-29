@@ -1,5 +1,11 @@
--- Public data, kept across sign-outs. An empty title marks media the backend no longer answers.
-CREATE TABLE IF NOT EXISTS media (backend TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, cover TEXT NOT NULL, kind TEXT NOT NULL, score REAL, adult INTEGER NOT NULL, long_strip INTEGER NOT NULL, PRIMARY KEY (backend, id));
+CREATE TABLE media (
+  backend TEXT NOT NULL, id TEXT NOT NULL,
+  title TEXT NOT NULL, cover TEXT NOT NULL, kind TEXT NOT NULL, score REAL,
+  adult INTEGER NOT NULL, long_strip INTEGER NOT NULL,
+  gone INTEGER NOT NULL DEFAULT 0,
+  details TEXT, direction TEXT, color_cover TEXT, color_seed INTEGER,
+  PRIMARY KEY (backend, id)
+);
 
 ids:
 SELECT id FROM media WHERE backend = ?;
@@ -8,4 +14,30 @@ one:
 SELECT * FROM media WHERE backend = ? AND id = ?;
 
 upsert:
-INSERT OR REPLACE INTO media (backend, id, title, cover, kind, score, adult, long_strip) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO media (backend,id,title,cover,kind,score,adult,long_strip,details,direction,color_cover,color_seed)
+VALUES (:backend,:id,:title,:cover,:kind,:score,:adult,:long_strip,
+  (SELECT details FROM media WHERE backend = :backend AND id = :id),
+  (SELECT direction FROM media WHERE backend = :backend AND id = :id),
+  (SELECT color_cover FROM media WHERE backend = :backend AND id = :id),
+  (SELECT color_seed FROM media WHERE backend = :backend AND id = :id));
+
+markGone:
+UPDATE media SET gone = 1 WHERE backend = ? AND id = ?;
+
+details:
+SELECT details FROM media WHERE backend = ? AND id = ?;
+
+putDetails:
+UPDATE media SET details = ? WHERE backend = ? AND id = ?;
+
+colors:
+SELECT color_cover, color_seed FROM media WHERE backend = ? AND id = ?;
+
+cacheColors:
+UPDATE media SET color_cover = ?, color_seed = ? WHERE backend = ? AND id = ?;
+
+direction:
+SELECT direction FROM media WHERE backend = ? AND id = ?;
+
+setDirection:
+UPDATE media SET direction = ? WHERE backend = ? AND id = ?;

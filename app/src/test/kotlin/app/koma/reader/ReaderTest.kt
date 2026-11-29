@@ -22,14 +22,18 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import app.koma.data.Backend
 import app.koma.data.BackendId
 import app.koma.data.ListStatus
 import app.koma.data.MediaRef
+import app.koma.data.httpClient
+import app.koma.data.mangabaka.MangaBakaBackend
 import app.koma.source.sources
 import app.koma.testing.AppHarness
 import app.koma.testing.BATCH
 import app.koma.testing.CHANGES
 import app.koma.testing.COLLECTIONS
+import app.koma.testing.EVENTS
 import app.koma.testing.FakeBackend
 import app.koma.testing.LIBRARY
 import app.koma.testing.SERIES
@@ -38,6 +42,8 @@ import app.koma.testing.changes
 import app.koma.testing.collection
 import app.koma.testing.collections
 import app.koma.testing.delete
+import app.koma.testing.event
+import app.koma.testing.events
 import app.koma.testing.fullSeries
 import app.koma.testing.series
 import app.koma.testing.tag
@@ -51,9 +57,13 @@ import coil3.request.maxBitmapSize
 import coil3.size.Dimension
 import coil3.size.Size
 import coil3.size.pxOrElse
+import java.time.Clock
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -111,11 +121,7 @@ class ReaderTest {
             200,
             """{"mangaPage":{"id":"m","title":"Title","poster":{"largeImage":"posters/m.avif"},"authors":[],"genres":[],"tags":[],"otherNames":[],"scanlators":[],"mangaBakaId":"1"}}""",
         )
-        app.network.answer(
-            SOURCE_CHAPTERS,
-            200,
-            """{"chapters":[${chapters.joinToString(",") { (url, number) -> """{"id":"$url","number":$number,"title":"Chapter $number","createdAt":0}""" }}]}""",
-        )
+        listed(*chapters)
         remote(state, progress)
         app.image = { request ->
             val bitmap =
@@ -126,16 +132,59 @@ class ReaderTest {
         }
     }
 
-    private fun remote(state: String, progress: Double, missing: Boolean = false) {
+    private fun listed(vararg chapters: Pair<String, Float>) {
+        app.network.answer(
+            SOURCE_CHAPTERS,
+            200,
+            """{"chapters":[${chapters.joinToString(",") { (url, number) -> """{"id":"$url","number":$number,"title":"Chapter $number","createdAt":0}""" }}]}""",
+        )
+    }
+
+    private fun remote(
+        state: String,
+        progress: Double,
+        missing: Boolean = false,
+        confirmed: Pair<String, Double>? = null,
+        writeStatus: Int = 200,
+    ) {
+        var written = false
         app.network.whileInFlight = { request ->
             if (request.url == "$LIBRARY/1") {
-                app.network.answer(
-                    request.url,
-                    if (request.method == "GET" && missing) 404 else 200,
-                    """{"status":200,"data":{"id":1,"series_id":1,"user_id":"u","state":"$state","progress_chapter":$progress,"rating":null,"updated_at":"2026-01-01T00:00:00Z"}}""",
-                )
+                if (request.method == "GET") {
+                    val (entryState, entryProgress) =
+                        confirmed?.takeIf { written } ?: (state to progress)
+                    app.network.answer(
+                        request.url,
+                        if (missing && !written) 404 else 200,
+                        """{"status":200,"data":{"id":1,"series_id":1,"user_id":"u","state":"$entryState","progress_chapter":$entryProgress,"rating":null,"updated_at":"2026-01-01T00:00:00Z"}}""",
+                    )
+                } else {
+                    app.network.answer(request.url, writeStatus, """{"status":$writeStatus}""")
+                    written = writeStatus == 200
+                }
             }
         }
+    }
+
+    private fun backendRead() {
+        app.network.answer(
+            EVENTS,
+            200,
+            events(50, "end", false, event(9, 1, 4, 4.5, "2026-01-01T11:00:00Z")),
+        )
+    }
+
+    private fun offline() {
+        app.network.whileInFlight = {}
+        app.network.fail("$LIBRARY/1")
+        app.network.fail(EVENTS)
+    }
+
+    private fun titleEntry() = app.work { app.container.library.entry(ref).first() }
+
+    private fun chapterRead(chapter: String) {
+        app.node("title-content").performScrollToNode(hasTestTag("chapter-m/$chapter"))
+        app.node("chapter-m/$chapter").assert(hasStateDescription("Read"))
     }
 
     private fun pages(chapter: String, count: Int) {
@@ -238,6 +287,7 @@ class ReaderTest {
         app.back()
         assertTrue(cancelled)
         assertTrue(writes().isEmpty())
+        assertFalse(titleEntry()!!.pending)
         app.reload()
         assertTrue(writes().isEmpty())
     }
@@ -284,6 +334,7 @@ class ReaderTest {
         current(0, 0)
         app.compose.onNodeWithText("No pages.").assertIsDisplayed()
         assertTrue(writes().isEmpty())
+        assertFalse(titleEntry()!!.pending)
         assertTrue(app.images.none { it.startsWith(IMAGE) })
     }
 
@@ -519,7 +570,8 @@ class ReaderTest {
         val held = fake.hold("entry")
         open("c1")
         next()
-        assertEquals(1.0, app.work { app.container.library.effectiveProgress(ref).first() }, 0.0)
+        assertEquals(1.0, titleEntry()?.entry?.progress)
+        assertTrue(titleEntry()!!.pending)
         next()
         current(1, 3)
         app.back()
@@ -543,48 +595,152 @@ class ReaderTest {
         val held = fake.hold("entry")
         open("c1")
         next()
-        assertEquals(1.0, app.work { app.container.library.effectiveProgress(ref).first() }, 0.0)
+        assertEquals(1.0, titleEntry()?.entry?.progress)
+        assertTrue(titleEntry()!!.pending)
+        assertTrue("entry(1)" in fake.calls)
         app.back()
         app.tap("tab-settings")
         app.tap("settings-account")
         app.tap("sign-out")
+        app.tap("confirm-sign-out")
         app.tap("account-sign-in")
+        assertTrue(app.container.account.sessions.value.signedIn)
         app.tap("tab-library")
-        app.has("manga-1")
         app.work { save("c1", 0) }
         app.compose.runOnIdle { held.complete(Unit) }
         app.awaitIdle()
+        app.has("manga-1")
         assertTrue(fake.calls.none { it.startsWith("updateEntry") || it.startsWith("addEntry") })
-        assertEquals(0.0, app.work { app.container.library.effectiveProgress(ref).first() }, 0.0)
+        assertEquals(0.0, titleEntry()?.entry?.progress)
+        assertFalse(titleEntry()!!.pending)
         assertEquals(0, app.work { position("c1") })
     }
 
     @Test
-    fun `offline finishing marks only the covered decimal and flushes on next launch`() {
+    fun `the final page marks the chapter read before the backend confirms its status and History`() {
+        fixture("c45" to 4.5f, progress = 4.0, state = "plan_to_read")
+        pages("c45", 2)
+        remote("plan_to_read", 4.0, confirmed = "completed" to 4.5)
+        val real =
+            MangaBakaBackend(
+                httpClient().newBuilder().addInterceptor(app.network).build(),
+                app.secrets,
+                app.browser,
+                Clock.fixed(app.epoch, app.zone),
+            )
+        val patchReply = CompletableDeferred<Unit>()
+        app.backend =
+            object : Backend by real {
+                override suspend fun updateEntry(
+                    ref: MediaRef,
+                    status: ListStatus?,
+                    progress: Double?,
+                    score: Double?,
+                ) {
+                    real.updateEntry(ref, status, progress, score)
+                    // Let Compose run while the successful PATCH reply is held at the backend
+                    // boundary.
+                    patchReply.await()
+                }
+            }
+        open("c45", "later")
+        val requestsBefore = app.network.requests.size
+        val readsBefore = app.network.requested(EVENTS).size
+
+        try {
+            next()
+            assertEquals(
+                listOf("GET", "PATCH"),
+                app.network.requests
+                    .drop(requestsBefore)
+                    .filter { it.url == "$LIBRARY/1" }
+                    .map { it.method },
+            )
+            assertTrue(writes().single().body.contains("\"state\":\"reading\""))
+            assertTrue(titleEntry()!!.pending)
+            app.back()
+            chapterRead("c45")
+            backendRead()
+        } finally {
+            app.compose.runOnIdle { patchReply.complete(Unit) }
+        }
+        app.awaitIdle()
+
+        app.node("title-content").performScrollToIndex(0)
+        app.text("title-status", "Completed")
+        assertEquals(ListStatus.Completed, titleEntry()?.entry?.status)
+        assertEquals(4.5, titleEntry()?.entry?.progress)
+        assertFalse(titleEntry()!!.pending)
+        assertEquals(readsBefore + 1, app.network.requested(EVENTS).size)
+        app.back()
+        app.tap("tab-history")
+        app.text("history-chapters-9", "Ch. 4.5 · 11:00 AM")
+        assertEquals(readsBefore + 1, app.network.requested(EVENTS).size)
+    }
+
+    @Test
+    fun `an offline finish marks only its decimal chapter and its History row is replaced after restart`() {
         fixture("c46" to 4.6f, "c45" to 4.5f, progress = 4.0, state = "plan_to_read")
         pages("c45", 2)
         pages("c46", 1)
+        // A non-read event sets the sync watermark without adding a visible History row.
+        app.network.answer(
+            EVENTS,
+            200,
+            events(50, "end", false, event(8, 1, 4, 4, "2026-01-01T10:00:00Z")),
+        )
         open("c45", "later")
-        app.network.whileInFlight = {}
-        app.network.fail("$LIBRARY/1")
+        offline()
         next()
         assertTrue(writes().isEmpty())
         app.back()
-        app.node("title-content").performScrollToNode(hasTestTag("chapter-m/c45"))
-        app.node("chapter-m/c45").assert(hasStateDescription("Read"))
+        chapterRead("c45")
         app.node("chapter-m/c46")
             .assert(
                 SemanticsMatcher.keyNotDefined(
                     androidx.compose.ui.semantics.SemanticsProperties.StateDescription
                 )
             )
-        remote("plan_to_read", 4.0)
+        app.back()
+        app.tap("tab-history")
+        app.compose.onNodeWithText("Title").assertIsDisplayed()
+        app.compose.onNodeWithText("Ch. 4.5 · 12:00 PM").assertIsDisplayed()
+
         app.reload()
+        app.tap("tab-history")
+        remote("plan_to_read", 4.0, confirmed = "reading" to 4.5)
+        backendRead()
+        assertTrue(app.work { app.container.flushOutbox() })
+
         val write = writes().single()
         assertEquals("PATCH", write.method)
         assertTrue(write.body.contains("\"progress_chapter\":4.5"))
         assertTrue(write.body.contains("\"state\":\"reading\""))
+        app.text("history-chapters-9", "Ch. 4.5 · 11:00 AM")
+        assertEquals(listOf("history-9"), historyRows())
     }
+
+    @Test
+    fun `a refused progress write removes its offline History row`() {
+        fixture("c45" to 4.5f, progress = 4.0)
+        pages("c45", 2)
+        open("c45")
+        offline()
+        next()
+        app.back()
+        app.back()
+        app.tap("tab-history")
+        app.compose.onNodeWithText("Ch. 4.5 · 12:00 PM").assertIsDisplayed()
+
+        remote("reading", 4.0, writeStatus = 422)
+        assertTrue(app.work { app.container.flushOutbox() })
+
+        assertEquals("PATCH", writes().single().method)
+        app.has("empty-history")
+        app.compose.onNodeWithText("Ch. 4.5 · 12:00 PM").assertDoesNotExist()
+    }
+
+    private fun historyRows() = app.childTags("history").filterNot { it.startsWith("history-day-") }
 
     @Test
     fun `a chapter the backend already counted stays read once finished`() {
@@ -596,8 +752,7 @@ class ReaderTest {
         next()
         assertTrue(writes().isEmpty())
         app.back()
-        app.node("title-content").performScrollToNode(hasTestTag("chapter-m/c1"))
-        app.node("chapter-m/c1").assert(hasStateDescription("Read"))
+        chapterRead("c1")
     }
 
     @Test
@@ -608,7 +763,7 @@ class ReaderTest {
         app.tap("manga-1")
         app.network.answer(CHANGES, 200, changes("removed", false, delete(1)))
         app.work { app.container.library.sync() }
-        remote("plan_to_read", 0.0, missing = true)
+        remote("plan_to_read", 0.0, missing = true, confirmed = "reading" to 4.5)
         enter("c45")
         next()
         val write = writes().single()
@@ -648,16 +803,18 @@ class ReaderTest {
         pages("c45", 2)
         app.stubAuthServer()
         open("c45")
-        app.network.whileInFlight = {}
-        app.network.fail("$LIBRARY/1")
+        offline()
         next()
         assertTrue(writes().isEmpty())
-        assertEquals(4.5, app.work { app.container.library.effectiveProgress(ref).first() }, 0.0)
+        assertEquals(4.5, titleEntry()?.entry?.progress)
+        assertTrue(titleEntry()!!.pending)
         app.back()
         app.tap("tab-settings")
         app.tap("settings-account")
         app.tap("sign-out")
+        app.tap("confirm-sign-out")
         remote("reading", 4.0)
+        app.network.answer(EVENTS, 200, events(50, "end", false))
         app.tap("account-sign-in")
         app.browser.authorize()
         app.awaitIdle()
@@ -666,6 +823,7 @@ class ReaderTest {
         app.missing("reader")
         assertTrue(writes().isEmpty())
         app.reload()
+        assertTrue(app.work { app.container.flushOutbox() })
         assertTrue(writes().isEmpty())
     }
 
@@ -673,6 +831,7 @@ class ReaderTest {
     fun `a failed final image cannot finish until its explicit retry succeeds`() {
         fixture("c45" to 4.5f, progress = 4.0)
         pages("c45", 2)
+        remote("reading", 4.0, confirmed = "reading" to 4.5)
         val success = app.image
         app.image = { request ->
             if (request.data.toString() == "${IMAGE}c45-2.png")
@@ -683,6 +842,7 @@ class ReaderTest {
         next()
         current(2, 2)
         assertTrue(writes().isEmpty())
+        assertFalse(titleEntry()!!.pending)
         app.node("reader-image-retry-1").assertIsDisplayed()
         val attempts = app.images.count { it == "${IMAGE}c45-2.png" }
         app.image = success
@@ -792,11 +952,13 @@ class ReaderTest {
     fun `only a visible successful final image finishes and a reread starts over`() {
         fixture("c45" to 4.5f, progress = 4.0, state = "plan_to_read")
         pages("c45", 3)
+        remote("plan_to_read", 4.0, confirmed = "reading" to 4.5)
         open("c45", "later")
         assertTrue(writes().isEmpty())
         next()
         assertTrue(app.images.contains("${IMAGE}c45-3.png"))
         assertTrue(writes().isEmpty())
+        assertFalse(titleEntry()!!.pending)
         next()
         current(3, 3)
         val write = writes().single()
@@ -826,6 +988,7 @@ class ReaderTest {
         app.awaitIdle()
         current(1, 2)
         assertTrue(writes().isEmpty())
+        assertFalse(titleEntry()!!.pending)
         next()
         assertEquals("PATCH", writes().single().method)
     }
@@ -843,6 +1006,36 @@ class ReaderTest {
         current(2, 3)
         app.reload()
         current(2, 3)
+    }
+
+    @Test
+    fun `refreshing chapters keeps the saved page when reordered and drops it when removed`() {
+        fixture("c5" to 5f, progress = 4.0)
+        pages("c5", 3)
+        open("c5")
+        next()
+        current(2, 3)
+        app.back()
+        app.node("chapter-m/c5").assert(hasText("Page 2"))
+        val binding = app.work { checkNotNull(app.container.sources.binding(ref).first()) }
+        val id = app.work { checkNotNull(app.container.sources.chapterId(binding, "m/c5")) }
+
+        listed("c6" to 6f, "c5" to 5f)
+        app.node("title-content").performScrollToIndex(0)
+        app.node("title-content").performTouchInput { swipeDown(top + height / 4, bottom) }
+        app.awaitIdle()
+        app.node("title-content").performScrollToNode(hasTestTag("chapter-m/c6"))
+        app.has("chapter-m/c6")
+        app.node("title-content").performScrollToNode(hasTestTag("chapter-m/c5"))
+        app.node("chapter-m/c5").assert(hasText("Page 2"))
+        assertEquals(id, app.work { app.container.sources.chapterId(binding, "m/c5") })
+
+        listed("c6" to 6f)
+        app.node("title-content").performScrollToIndex(0)
+        app.node("title-content").performTouchInput { swipeDown(top + height / 4, bottom) }
+        app.awaitIdle()
+        app.missing("chapter-m/c5")
+        assertNull(app.work { app.container.reader.savedPage(ref).first() })
     }
 
     @Test

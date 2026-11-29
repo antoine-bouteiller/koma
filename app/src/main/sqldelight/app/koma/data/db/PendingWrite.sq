@@ -1,0 +1,25 @@
+CREATE TABLE pending_write (
+  backend TEXT NOT NULL, media_id TEXT NOT NULL,
+  status TEXT, progress REAL, score REAL,
+  revision INTEGER NOT NULL, queued_at INTEGER NOT NULL,
+  PRIMARY KEY (backend, media_id)
+);
+
+one:
+SELECT * FROM pending_write WHERE backend = ? AND media_id = ?;
+
+next:
+SELECT * FROM pending_write WHERE backend = ? ORDER BY queued_at, media_id LIMIT 1;
+
+count:
+SELECT count(*) FROM pending_write WHERE backend = ?;
+
+put:
+INSERT OR REPLACE INTO pending_write (backend, media_id, status, progress, score, revision, queued_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+remove:
+DELETE FROM pending_write WHERE backend = ? AND media_id = ? AND revision = ?;
+
+clear:
+DELETE FROM pending_write;

@@ -12,6 +12,7 @@ import app.koma.data.HistoryRepository
 import app.koma.data.KomaDatabase
 import app.koma.data.LibraryRepository
 import app.koma.data.LibraryUpdater
+import app.koma.data.MediaRef
 import app.koma.data.MediaRepository
 import app.koma.data.ReaderRepository
 import app.koma.data.SourceRepository
@@ -21,10 +22,15 @@ import app.koma.ui.theme.ThemePreferences
 import coil3.ImageLoader
 import eu.kanade.tachiyomi.network.NetworkHelper
 import java.io.File
+import java.io.IOException
 import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import uy.kohesive.injekt.Injekt
@@ -89,6 +95,7 @@ class AppContainer(
      * turn it off. A due start waits until the device meets their restrictions.
      */
     scheduleLibraryUpdate: (AutoUpdate) -> Unit,
+    private val scheduleOutbox: () -> Unit = {},
     /**
      * Runs the blocking network and database work. Tests pass the main dispatcher, which Compose's
      * idling waits for.
@@ -96,15 +103,30 @@ class AppContainer(
     val work: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val store = Store(KomaDatabase(driver), work)
+    private val outbox = CoroutineScope(SupervisorJob() + work)
     val media = MediaRepository(store, backend)
-    val library = LibraryRepository(store, backend, media, clock)
-    val history = HistoryRepository(store, backend, media)
+    val history = HistoryRepository(store, backend, media, zone, work)
+    val library =
+        LibraryRepository(store, backend, media, clock, work, zone, history::syncNewer, ::queued)
     val account = AccountRepository(store, backend)
     val sources = SourceRepository(store, sources, clock)
     val reader = ReaderRepository(store, backend, media, clock, library, this.sources)
     val updater = LibraryUpdater(store, library, history, media, this.sources, clock)
     val theme = ThemePreferences(preferences)
     val autoUpdate = AutoUpdatePreferences(preferences, scheduleLibraryUpdate)
+
+    private fun queued(ref: MediaRef) {
+        scheduleOutbox()
+        outbox.launch { flushOutbox(ref) }
+    }
+
+    suspend fun flushOutbox(only: MediaRef? = null): Boolean =
+        try {
+            library.flush(only)
+            true
+        } catch (_: IOException) {
+            account.pendingWrites.first() == 0
+        }
 
     init {
         // What Mihon's app provides its extensions. Factories, so the latest container's win.

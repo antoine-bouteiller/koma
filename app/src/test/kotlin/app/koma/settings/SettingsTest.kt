@@ -5,11 +5,16 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import app.koma.data.BackendId
+import app.koma.data.ListStatus
+import app.koma.data.MediaRef
 import app.koma.testing.AppHarness
 import app.koma.testing.CHANGES
+import app.koma.testing.LIBRARY
 import app.koma.testing.PROFILE
 import app.koma.testing.changes
 import app.koma.testing.profile
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -87,6 +92,47 @@ class SettingsTest {
         app.node("settings-account").assertTextEquals("MangaBaka", "Signed in")
         app.tap("settings-account")
         app.text("account-name-title", "MangaBaka account")
+    }
+
+    @Test
+    fun `signing out warns before discarding unsent changes`() {
+        app.stubAuthServer()
+        app.signedIn()
+        app.network.answer(CHANGES, 200, changes("c0", false))
+        app.network.answer(PROFILE, 200, profile("reader"))
+        app.network.fail(LIBRARY)
+        app.launch()
+        app.work {
+            app.container.library.setStatus(MediaRef(BackendId.MangaBaka, "1"), ListStatus.Dropped)
+        }
+        app.awaitIdle()
+        app.tap("tab-settings")
+        app.tap("settings-account")
+        app.tap("sign-out")
+        app.text(
+            "unsent-changes-count",
+            "1 title has unsent changes. Signing out will discard them.",
+        )
+        app.tap("cancel-sign-out")
+        app.has("sign-out")
+        assertEquals(1, app.work { app.container.account.pendingWrites.first() })
+        app.tap("sign-out")
+        app.tap("confirm-sign-out")
+        app.has("account-sign-in")
+        app.network.answer(LIBRARY, 404, "{}")
+        app.tap("account-sign-in")
+        app.browser.authorize()
+        app.awaitIdle()
+        app.runOutbox()
+        assertEquals(
+            emptyList<String>(),
+            app.network.requests
+                .filter { it.method in listOf("POST", "PATCH") && it.url.startsWith(LIBRARY) }
+                .map { it.url },
+        )
+        app.tap("sign-out")
+        app.has("account-sign-in")
+        app.missing("unsent-changes-count")
     }
 
     @Test

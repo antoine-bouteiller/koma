@@ -1,59 +1,99 @@
--- Public data, kept across sign-outs: the chapters a source last listed for a manga, in its order. `source` is Mihon's Source.id.
-CREATE TABLE IF NOT EXISTS chapter (source INTEGER NOT NULL, manga_url TEXT NOT NULL, position INTEGER NOT NULL, url TEXT NOT NULL, name TEXT NOT NULL, scanlator TEXT, number REAL NOT NULL, uploaded INTEGER NOT NULL, PRIMARY KEY (source, manga_url, position));
+-- Public data. `source` is Mihon's Source.id; `listed_at` is null before the first chapter fetch.
+CREATE TABLE source_manga (
+  id INTEGER PRIMARY KEY,
+  source INTEGER NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL,
+  listed_at INTEGER,
+  UNIQUE (source, url)
+);
 
--- The source manga whose chapters are stored, so a manga without chapters is told from one never listed.
-CREATE TABLE IF NOT EXISTS chapter_list (source INTEGER NOT NULL, manga_url TEXT NOT NULL, PRIMARY KEY (source, manga_url));
+CREATE TABLE chapter (
+  id INTEGER PRIMARY KEY,
+  manga INTEGER NOT NULL REFERENCES source_manga (id) ON DELETE CASCADE,
+  url TEXT NOT NULL, name TEXT NOT NULL, scanlator TEXT, number REAL,
+  uploaded INTEGER NOT NULL, position INTEGER NOT NULL, outdated INTEGER NOT NULL,
+  found_at INTEGER,
+  UNIQUE (manga, url)
+);
+CREATE INDEX chapter_order ON chapter (manga, position);
+CREATE INDEX chapter_found ON chapter (found_at DESC) WHERE found_at IS NOT NULL;
 
--- The signed-in person's data, cleared at sign-out: the chapters a refetch found missing from the stored list, at `found_at` (epoch ms).
-CREATE TABLE IF NOT EXISTS chapter_update (source INTEGER NOT NULL, manga_url TEXT NOT NULL, url TEXT NOT NULL, found_at INTEGER NOT NULL, PRIMARY KEY (source, manga_url, url));
+ensureManga:
+INSERT OR IGNORE INTO source_manga (source, url, title) VALUES (?, ?, ?);
+
+mangaId:
+SELECT id FROM source_manga WHERE source = ? AND url = ?;
+
+renameManga:
+UPDATE source_manga SET title = ? WHERE id = ?;
 
 listed:
-SELECT count(*) FROM chapter_list WHERE source = ? AND manga_url = ?;
-
-stored:
-SELECT url, name, scanlator, number, uploaded FROM chapter WHERE source = ? AND manga_url = ? ORDER BY position;
-
-clear:
-DELETE FROM chapter WHERE source = ? AND manga_url = ?;
-
-put:
-INSERT INTO chapter (source, manga_url, position, url, name, scanlator, number, uploaded) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+SELECT count(*) FROM source_manga WHERE source = ? AND url = ? AND listed_at IS NOT NULL;
 
 list:
-INSERT OR REPLACE INTO chapter_list (source, manga_url) VALUES (?, ?);
+UPDATE source_manga SET listed_at = ? WHERE id = ?;
 
-found:
-INSERT OR IGNORE INTO chapter_update (source, manga_url, url, found_at) VALUES (?, ?, ?, ?);
+idFor:
+SELECT c.id FROM chapter c JOIN source_manga s ON s.id = c.manga
+WHERE s.source = ? AND s.url = :manga_url AND c.url = :chapter_url;
 
--- The found chapters each library title's screen shows, newest found first, each title's in its source's order.
--- Its last condition, like shownInLibrary's, is withoutOutdatedParts in LibraryRepository.kt.
-updates:
-SELECT u.found_at, c.url, c.name, m.* FROM chapter_update u
-JOIN chapter c ON c.source = u.source AND c.manga_url = u.manga_url AND c.url = u.url
-JOIN binding b ON b.source = u.source AND b.manga_url = u.manga_url
-JOIN library_entry e ON e.backend = b.backend AND e.media_id = b.media_id
-JOIN media m ON m.backend = b.backend AND m.id = b.media_id
-WHERE b.backend = ? AND m.title != '' AND NOT EXISTS (
-  SELECT 1 FROM excluded_scanlator x WHERE x.backend = b.backend AND x.media_id = b.media_id AND x.scanlator = c.scanlator
-)
-AND (c.number = CAST(c.number AS INTEGER) OR CAST(c.number AS INTEGER) >= (
-  SELECT MAX(CAST(l.number AS INTEGER)) FROM chapter l WHERE l.source = c.source AND l.manga_url = c.manga_url
-))
-ORDER BY u.found_at DESC, m.id, c.position;
+stored:
+SELECT c.url, c.name, c.scanlator, c.number, c.uploaded FROM chapter c
+JOIN source_manga s ON s.id = c.manga WHERE s.source = ? AND s.url = ? ORDER BY c.position;
+
+urls:
+SELECT url FROM chapter WHERE manga = ?;
+
+remove:
+DELETE FROM chapter WHERE manga = ? AND url = ?;
+
+-- Update existing rows in place, including their found_at. Android 8 cannot use ON CONFLICT DO UPDATE.
+revise:
+UPDATE chapter SET name = ?, scanlator = ?, number = ?, uploaded = ?, position = ?, outdated = ?
+WHERE manga = ? AND url = ?;
+
+put:
+INSERT INTO chapter (name, scanlator, number, uploaded, position, outdated, manga, url, found_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 clearUpdates:
-DELETE FROM chapter_update;
+UPDATE chapter SET found_at = NULL WHERE found_at IS NOT NULL;
 
--- The chapters each library title's screen shows: its bound source manga's, without hidden scanlators' nor outdated part chapters.
-shownInLibrary:
-SELECT e.media_id, e.progress, o.progress AS queued_progress, c.number, c.url FROM library_entry e
-LEFT JOIN progress_outbox o ON o.backend = e.backend AND o.media_id = e.media_id
-JOIN binding b ON b.backend = e.backend AND b.media_id = e.media_id
-JOIN chapter c ON c.source = b.source AND c.manga_url = b.manga_url
-WHERE e.backend = ? AND NOT EXISTS (
-  SELECT 1 FROM excluded_scanlator x WHERE x.backend = e.backend AND x.media_id = e.media_id AND x.scanlator = c.scanlator
+-- Count only shown, unread chapters. For next, skip unnumbered chapters and pick the last in the source list.
+badges:
+WITH counts AS (
+  SELECT e.media_id, b.manga, (b.media_id IS NOT NULL AND b.manga IS NULL) AS unmatched,
+    count(c.id) AS unread, max(CASE WHEN c.number IS NOT NULL THEN c.position END) AS next_position
+  FROM library_entry e
+  JOIN media m ON m.backend = e.backend AND m.id = e.media_id
+  LEFT JOIN pending_write p ON p.backend = e.backend AND p.media_id = e.media_id
+  LEFT JOIN binding b ON b.backend = e.backend AND b.media_id = e.media_id
+  LEFT JOIN chapter c ON c.manga = b.manga AND c.outdated = 0
+    AND (c.number IS NULL OR c.number > max(coalesce(e.progress, 0.0), coalesce(p.progress, 0.0)))
+    AND NOT EXISTS (
+      SELECT 1 FROM excluded_scanlator x WHERE x.backend = e.backend AND x.media_id = e.media_id AND x.scanlator = c.scanlator
+    )
+  WHERE e.backend = ? AND m.gone = 0
+  GROUP BY e.media_id
 )
-AND (c.number = CAST(c.number AS INTEGER) OR CAST(c.number AS INTEGER) >= (
-  SELECT MAX(CAST(l.number AS INTEGER)) FROM chapter l WHERE l.source = c.source AND l.manga_url = c.manga_url
-))
-ORDER BY e.media_id, c.position;
+SELECT counts.media_id, counts.unread, c.url AS next_url, counts.unmatched FROM counts
+LEFT JOIN chapter c ON c.manga = counts.manga AND c.position = counts.next_position;
+
+-- Found chapters the title still shows, including ones already read.
+-- Keep the found-chapter index as the outer scan rather than sorting the whole library.
+CREATE VIEW found_chapter AS
+SELECT c.found_at, c.position, c.url, c.name,
+  m.backend, m.id, m.title, m.cover, m.kind, m.score, m.adult, m.long_strip
+FROM chapter c
+CROSS JOIN binding b ON b.manga = c.manga
+JOIN library_entry e ON e.backend = b.backend AND e.media_id = b.media_id
+JOIN media m ON m.backend = b.backend AND m.id = b.media_id
+WHERE c.found_at IS NOT NULL AND c.outdated = 0 AND m.gone = 0 AND NOT EXISTS (
+  SELECT 1 FROM excluded_scanlator x WHERE x.backend = b.backend AND x.media_id = b.media_id AND x.scanlator = c.scanlator
+);
+
+countUpdates:
+SELECT count(*) FROM found_chapter WHERE backend = ?;
+
+updates:
+SELECT found_at, url, name, backend, id, title, cover, kind, score, adult, long_strip
+FROM found_chapter WHERE backend = ? ORDER BY found_at DESC, id, position LIMIT :limit OFFSET :offset;

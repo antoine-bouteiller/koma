@@ -1,0 +1,55 @@
+CREATE TABLE history_row (
+  backend TEXT NOT NULL,
+  id TEXT NOT NULL,
+  media_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  newest_at INTEGER NOT NULL,
+  oldest_at INTEGER NOT NULL,
+  from_chapter REAL,
+  to_chapter REAL NOT NULL,
+  local INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (backend, id)
+);
+CREATE INDEX history_row_at ON history_row (newest_at DESC, id DESC);
+
+count:
+SELECT count(*) FROM history_row h
+JOIN media m ON m.backend = h.backend AND m.id = h.media_id
+WHERE h.backend = ? AND m.gone = 0;
+
+-- Avoid a temp sort of the whole feed via the primary key's backend prefix.
+page:
+SELECT h.id AS run_id, h.newest_at, h.from_chapter, h.to_chapter, h.local,
+       m.backend, m.id, m.title, m.cover, m.kind, m.score, m.adult, m.long_strip
+FROM history_row h INDEXED BY history_row_at
+JOIN media m ON m.backend = h.backend AND m.id = h.media_id
+WHERE h.backend = ? AND m.gone = 0
+ORDER BY h.newest_at DESC, h.id DESC LIMIT :limit OFFSET :offset;
+
+remoteRun:
+SELECT * FROM history_row WHERE backend = ? AND id = ? AND local = 0;
+
+localRun:
+SELECT * FROM history_row WHERE backend = ? AND id = ? AND local = 1;
+
+put:
+INSERT OR REPLACE INTO history_row (backend, id, media_id, day, newest_at, oldest_at, from_chapter, to_chapter, local)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+removeRemoteRun:
+DELETE FROM history_row WHERE backend = ? AND id = ? AND local = 0;
+
+replaceRemote:
+DELETE FROM history_row WHERE backend = :backend AND (
+  local = 0 OR NOT EXISTS (
+    SELECT 1 FROM pending_write p
+    WHERE p.backend = history_row.backend AND p.media_id = history_row.media_id AND p.progress IS NOT NULL
+  )
+);
+
+dropLocal:
+DELETE FROM history_row WHERE backend = :backend AND media_id = :media_id AND local = 1
+AND (:through_chapter IS NULL OR to_chapter <= :through_chapter);
+
+clear:
+DELETE FROM history_row;
