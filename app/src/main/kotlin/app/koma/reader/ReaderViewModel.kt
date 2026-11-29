@@ -12,7 +12,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class ReaderViewModel(private val container: AppContainer, ref: MediaRef, chapterUrl: String) :
@@ -21,6 +24,11 @@ class ReaderViewModel(private val container: AppContainer, ref: MediaRef, chapte
     private val session = reader.begin(ref)
     private val screen = MutableStateFlow(ReaderState(chapterUrl))
     val state = screen.asStateFlow()
+    val title =
+        container.media
+            .media(ref)
+            .map { it?.title.orEmpty() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
     private val writes = CoroutineScope(SupervisorJob() + container.work)
     private var positionTail: Job? = null
     private val finished = ConcurrentHashMap.newKeySet<ReaderChapter>()

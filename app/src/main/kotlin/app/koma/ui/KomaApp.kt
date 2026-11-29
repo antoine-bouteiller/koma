@@ -253,7 +253,8 @@ fun KomaApp(container: AppContainer) {
                 val contentPadding = PaddingValues(top = headerHeight, bottom = barHeight)
                 val root = (route as? Route.Root)?.tab
                 if (route is Route.Reader) {
-                    ReaderView(container, route.ref, route.chapterUrl, route.visit) { chapter ->
+                    ReaderView(container, route.ref, route.chapterUrl, route.visit, back) { chapter
+                        ->
                         val current = stack.lastOrNull() as? Route.Reader
                         if (current?.visit == route.visit && current.chapterUrl != chapter) {
                             stack[stack.lastIndex] = current.copy(chapterUrl = chapter)

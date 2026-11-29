@@ -334,6 +334,19 @@ class ReaderTest {
     }
 
     @Test
+    fun `the controls name the title and chapter and lead back`() {
+        fixture("c1" to 1f)
+        pages("c1", 2)
+        open("c1")
+        app.node("reader-pages").performTouchInput { click(center) }
+        app.node("reader-controls").assert(hasAnyDescendant(hasText("Title")))
+        app.node("reader-controls").assert(hasAnyDescendant(hasText("Chapter 1.0")))
+        app.tap("reader-back")
+        app.missing("reader")
+        app.has("title")
+    }
+
+    @Test
     fun `the reader hides the header and tabs until it closes`() {
         fixture("c1" to 1f)
         pages("c1", 2)

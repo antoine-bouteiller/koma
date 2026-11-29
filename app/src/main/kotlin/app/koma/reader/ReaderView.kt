@@ -1,24 +1,36 @@
 package app.koma.reader
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.Surface
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -54,10 +67,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.koma.AppContainer
+import app.koma.R
 import app.koma.data.MediaRef
 import app.koma.data.ReaderPage
 import app.koma.data.ReadingMode
+import app.koma.ui.GlassIconButton
 import app.koma.ui.PillButton
+import app.koma.ui.TitleFont
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -73,13 +89,14 @@ fun ReaderView(
     ref: MediaRef,
     chapterUrl: String,
     visit: String,
+    onBack: () -> Unit,
     onChapter: (String) -> Unit,
 ) {
     val model = viewModel(key = "reader-$visit") { ReaderViewModel(container, ref, chapterUrl) }
     val state by model.state.collectAsStateWithLifecycle()
+    val title by model.title.collectAsStateWithLifecycle()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     var controls by rememberSaveable { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
     LaunchedEffect(state.url) { onChapter(state.url) }
     ImmersiveSystemBars(hidden = !controls)
     Box(
@@ -210,45 +227,104 @@ fun ReaderView(
                     }
             }
         }
-        if (controls && state.chapter != null) {
-            Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth().testTag("reader-controls")) {
-                Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(checkNotNull(state.chapter).chapter.name, Modifier.weight(1f))
-                    Box {
-                        PillButton(
-                            "Reading mode",
-                            { menu = true },
-                            modifier = Modifier.testTag("reader-mode-menu"),
-                        )
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            ReadingMode.entries.forEach { mode ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            when (mode) {
-                                                ReadingMode.LongStrip -> "Long strip"
-                                                ReadingMode.PagedLtr -> "Left to right"
-                                                ReadingMode.PagedRtl -> "Right to left"
-                                            }
-                                        )
-                                    },
-                                    onClick = {
-                                        menu = false
-                                        model.choose(mode)
-                                    },
-                                    modifier =
-                                        Modifier.testTag("reader-mode-$mode").semantics {
-                                            selected = state.mode == mode
-                                        },
-                                )
-                            }
-                        }
-                    }
+        AnimatedVisibility(
+            visible = controls,
+            enter = slideInVertically { -it } + fadeIn(),
+            exit = slideOutVertically { -it } + fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            ReaderTopBar(
+                title = title,
+                chapter = state.chapter?.chapter?.name.orEmpty(),
+                mode = state.mode,
+                onBack = onBack,
+                onMode = model::choose,
+            )
+        }
+    }
+}
+
+/** The bar the middle tap brings in: back, the title and chapter shown, and the mode menu. */
+@Composable
+private fun ReaderTopBar(
+    title: String,
+    chapter: String,
+    mode: ReadingMode?,
+    onBack: () -> Unit,
+    onMode: (ReadingMode) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth()
+            .background(colors.surfaceContainer, TopBarShape)
+            // A tap on the bar must not reach the pages under it.
+            .pointerInput(Unit) { detectTapGestures {} }
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+            )
+            .heightIn(min = 64.dp)
+            .padding(start = 12.dp, end = 8.dp)
+            .testTag("reader-controls"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlassIconButton(
+            R.drawable.ic_arrow_back,
+            contentDescription = "Back",
+            onClick = onBack,
+            modifier = Modifier.testTag("reader-back"),
+        )
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = TitleFont),
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                chapter,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box {
+            GlassIconButton(
+                R.drawable.ic_settings,
+                contentDescription = "Reading mode",
+                onClick = { menu = true },
+                modifier = Modifier.testTag("reader-mode-menu"),
+            )
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                ReadingMode.entries.forEach { entry ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                when (entry) {
+                                    ReadingMode.LongStrip -> "Long strip"
+                                    ReadingMode.PagedLtr -> "Left to right"
+                                    ReadingMode.PagedRtl -> "Right to left"
+                                }
+                            )
+                        },
+                        onClick = {
+                            menu = false
+                            onMode(entry)
+                        },
+                        modifier =
+                            Modifier.testTag("reader-mode-$entry").semantics {
+                                selected = mode == entry
+                            },
+                    )
                 }
             }
         }
     }
 }
+
+private val TopBarShape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
 
 @Composable
 private fun PageImage(
