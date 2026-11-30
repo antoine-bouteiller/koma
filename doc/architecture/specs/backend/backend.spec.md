@@ -34,7 +34,7 @@ and the reading history are the backend's. v1's backend is MangaBaka. Everything
 | --- | --- |
 | `doc/architecture/specs/backend/mangabaka.spec.md` | `app/src/main/kotlin/app/koma/data/mangabaka/` |
 
-`doc/architecture/specs/discover.spec.md` `[CT-11]` adds members when Discover ships.
+`doc/architecture/specs/discover.spec.md` `[CT-11.1]` adds members when Discover ships.
 The reader's members are part of `[CT-1.6]`.
 
 ## Outcome

@@ -26,7 +26,7 @@ sign-in.
 | `[KD-5.1]` Sign-in | OAuth authorization code with PKCE (S256) as a public client: Koma's own client on OkHttp, opening a Custom Tab, with the custom-scheme callback `koma://auth`. Scopes `openid library.read library.write offline_access`. Tokens kept by `KeystoreSecretStore`, encrypted by an AES-256-GCM key held in the Android Keystore. | AppAuth-Android has had no release since 2022, and the flow is small enough to test on the JVM. Mihon's MangaBaka tracker uses the same flow. MangaBaka rejects every token without `openid`. |
 | `[KD-6]` Token refresh | Access tokens last 7 days. Each refresh returns a new refresh token, which replaces the stored one before the new access token is used. | MangaBaka revokes every token of the app for that user when a retired refresh token is sent. |
 | `[KD-7.1]` Endpoint stability | Stable `v1` endpoints for library writes. The beta `v2` changes feed for library sync. | Each MangaBaka endpoint declares its own stability. The changes feed has no stable equivalent. |
-| `[KD-9]` Public reads | Public endpoints (search, feeds, series) are called without credentials. | MangaBaka's CDN caches only unauthenticated GETs, and a cache hit does not count against the rate limit (`[C-4.1]`). |
+| `[KD-9]` Public reads | Public endpoints (search, feeds, series) are called without credentials. | MangaBaka's CDN caches only unauthenticated GETs, and a cache hit does not count against the rate limit (`[C-4.2]`). |
 
 ## Outcome
 
@@ -35,6 +35,8 @@ sign-in.
 
 - `[SO-12]` Public series lookup resolves merged ids to their final active survivor without
   credentials. — demonstrated by `[VC-10]`
+- `[SO-13]` The backend returns the signed-in account's MangaBaka recommendations with catalog
+  ratings, not recommendation scores. — demonstrated by `[VC-11]`
 
 ## Contracts
 
@@ -86,6 +88,23 @@ depend on it reporting merges. The library guide says an entry stays in the feed
 is merged, but does not establish whether its `series_id` moves or writes to the survivor are
 accepted (`doc/architecture/specs/app.spec.md` `[C-2]`).
 
+### [CT-18] MangaBaka For Me
+
+Kind: api · Anchor: null
+
+| Backend | MangaBaka |
+| --- | --- |
+| `discover(Feed.ForMe, filters, page)` | `GET /v1/my/series/recommendations` with the existing OAuth `library.read` scope, `page`, the Discover filters and `type_not=novel`. `hasNext` is true when `pagination.next` is non-null. |
+
+Resolve `results[].id` through the unauthenticated `media` batch read (`[CT-16.1]`). Preserve
+recommendation order and omit ids the batch does not return. The batch supplies the catalog
+`rating`; the recommendation `score` is not a title rating. Treat `cold_start: true` as an empty
+feed with no next page. Use non-cold results even when `profile_stale` is true. The feed response
+already carries both flags, so no readiness probe is needed.
+
+This beta endpoint is documented in the [MangaBaka OpenAPI spec](https://mangabaka.org/api.json).
+Its response is `no-store`.
+
 ## Acceptance
 
 Tests run on the JVM under Robolectric and stub MangaBaka's API and OAuth endpoints with
@@ -98,11 +117,18 @@ Tests run on the JVM under Robolectric and stub MangaBaka's API and OAuth endpoi
   merged id, and an active terminal survivor, `replacements` returns the terminal ref. Unchanged
   and 404 original ids produce no replacement. A missing target or a cycle throws `IOException`.
   — demonstrates `[SO-12]`
+- `[VC-11]` Given a For Me reply with ids `32`, `71`, `profile_stale: true` and a non-null
+  `pagination.next`, and a batch reply in reverse order with catalog ratings `66` and `84` for
+  ids `32` and `71`, `discover` returns ids `32`, `71` with ratings `3.3`, `4.2` and `hasNext: true`.
+  The For Me request sends the bearer token, `page`, `type=manhwa` and `type_not=novel`. The batch
+  request sends no credentials. The same reply with `cold_start: true` yields no cards or next
+  page. — demonstrates `[SO-13]`
 
 ## Caveats
 
-- `[C-4.1]` MangaBaka allows 30 requests per minute for search, which includes every Discover feed,
-  and 180 for everything else, per client IP. CDN cache hits are not counted.
+- ~~`[C-4.1]` All Discover feeds counted against the search rate limit.~~
+- `[C-4.2]` MangaBaka allows 30 requests per minute for search, including the public Discover
+  feeds, and 180 for everything else, including For Me, per client IP. CDN cache hits are not counted.
 - `[C-6.1]` MangaBaka is a volunteer project. Library sync depends on its beta changes feed
   (`[KD-7.1]`), which may change without notice; `doc/architecture/specs/app.spec.md` `[VC-8]`'s
   full-read fallback is the recovery path.
