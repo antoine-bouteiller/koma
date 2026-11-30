@@ -20,8 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -40,13 +42,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -332,45 +333,44 @@ internal fun DiscoverCard(
 
 @Composable
 private fun DiscoverCardContent(media: Media?, images: ImageLoader) {
-    val cover =
-        Modifier.fillMaxWidth()
-            .aspectRatio(2f / 3f)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-    if (media == null) {
-        Box(cover)
-    } else {
-        AsyncImage(
-            model = media.cover,
-            imageLoader = images,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = cover,
-        )
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(colors.surfaceContainerHighest)) {
+        if (media != null) {
+            AsyncImage(
+                model = media.cover,
+                imageLoader = images,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+            Badge(
+                modifier =
+                    Modifier.align(Alignment.BottomStart)
+                        .padding(6.dp)
+                        .testTag("discover-rating-${media.ref.id}"),
+                containerColor = colors.inverseSurface,
+                contentColor = colors.inverseOnSurface,
+            ) {
+                Icon(painterResource(R.drawable.ic_star), "Catalog rating", Modifier.size(12.dp))
+                Text(media.score?.toString() ?: "Unrated", Modifier.padding(start = 2.dp))
+            }
+        }
     }
-    Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-        CardLine(media?.title, MaterialTheme.typography.bodyMedium, 72.dp)
-        CardLine(
-            media?.let { it.score?.toString() ?: "Unrated" },
-            MaterialTheme.typography.labelMedium,
-            28.dp,
+    Box(
+        Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            media?.title.orEmpty(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium,
         )
-    }
-}
-
-@Composable
-private fun CardLine(text: String?, style: TextStyle, skeletonWidth: Dp) {
-    if (text == null) {
-        Box(contentAlignment = Alignment.CenterStart) {
-            Text("", style = style)
+        if (media == null) {
             Box(
-                Modifier.size(skeletonWidth, 8.dp)
-                    .background(
-                        MaterialTheme.colorScheme.surfaceContainerHighest,
-                        RoundedCornerShape(4.dp),
-                    )
+                Modifier.size(72.dp, 8.dp)
+                    .background(colors.surfaceContainerHighest, RoundedCornerShape(4.dp))
             )
         }
-    } else {
-        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
     }
 }

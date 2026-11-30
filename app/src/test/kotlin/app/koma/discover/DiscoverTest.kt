@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import app.koma.data.Feed
 import app.koma.data.Kind
 import app.koma.data.Paged
@@ -85,6 +87,25 @@ class DiscoverTest {
         app.node("discover-feed-rows").performTouchInput { swipeUp() }
         app.tap("discover-toggle-filters")
         app.node("discover-kind-manhwa").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the catalog rating sits in a badge at the bottom left of the cover`() {
+        app.network.answer(TRENDING, 200, page(card(1, "Rated title")))
+        openDiscover()
+
+        app.node("discover-card-1").assertTextContains("4.2")
+        val card = app.node("discover-card-1").getUnclippedBoundsInRoot()
+        val title =
+            app.compose
+                .onNodeWithText("Rated title", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        val badge =
+            app.compose
+                .onNodeWithTag("discover-rating-1", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        assertTrue(badge.left - card.left in 0.dp..12.dp)
+        assertTrue(title.top - badge.bottom in 0.dp..20.dp)
     }
 
     @Test
