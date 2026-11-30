@@ -147,8 +147,13 @@ private fun ChaptersHeader(chapters: Chapters, model: TitleViewModel) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val count = (chapters as? Chapters.Bound)?.chapters?.size
         Text(
-            "Chapters",
+            when (count) {
+                null -> "Chapters"
+                1 -> "1 chapter"
+                else -> "$count chapters"
+            },
             style =
                 MaterialTheme.typography.titleLarge.copy(
                     fontFamily = TitleFont,
