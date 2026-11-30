@@ -30,6 +30,7 @@ import app.koma.R
 import app.koma.data.DiscoverItem
 import app.koma.data.Feed
 import app.koma.data.Kind
+import app.koma.data.LibraryRepository
 import app.koma.data.MediaRef
 import app.koma.ui.EmptyState
 import app.koma.ui.LoadingState
@@ -71,6 +72,7 @@ private fun DiscoverPage(
 ) {
     val discover = container.discover
     val hideAdult by discover.hideAdult.collectAsStateWithLifecycle()
+    val account by container.account.sessions.collectAsStateWithLifecycle()
     val session =
         if (forMe) {
             discover.session.collectAsStateWithLifecycle(null).value
@@ -82,7 +84,13 @@ private fun DiscoverPage(
     key(hideAdult, session) {
         val items = remember { load() }.collectAsLazyPagingItems()
         if (items.itemCount > 0) {
-            DiscoverGrid(items, container.images, padding, onTitle)
+            DiscoverGrid(
+                items,
+                container.images,
+                container.library.takeIf { account.signedIn },
+                padding,
+                onTitle,
+            )
         } else
             when (items.loadState.refresh) {
                 is LoadState.Error ->
@@ -114,6 +122,7 @@ private fun NoTitles(padding: PaddingValues) {
 private fun DiscoverGrid(
     items: LazyPagingItems<DiscoverItem>,
     images: ImageLoader,
+    library: LibraryRepository?,
     padding: PaddingValues,
     onTitle: (MediaRef) -> Unit,
 ) {
@@ -135,7 +144,7 @@ private fun DiscoverGrid(
     ) {
         items(items.itemCount, key = items.itemKey(DiscoverItem::key)) { index ->
             val item = items[index] ?: return@items
-            DiscoverCard(item.media, images, Modifier.fillMaxWidth(), onTitle)
+            DiscoverCard(item.media, images, library, Modifier.fillMaxWidth(), onTitle)
         }
         when (items.loadState.append) {
             LoadState.Loading ->

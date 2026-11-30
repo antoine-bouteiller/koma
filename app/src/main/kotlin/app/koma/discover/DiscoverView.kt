@@ -57,11 +57,14 @@ import app.koma.R
 import app.koma.data.DiscoverRepository
 import app.koma.data.Feed
 import app.koma.data.Kind
+import app.koma.data.LibraryRepository
 import app.koma.data.Media
 import app.koma.data.MediaRef
 import app.koma.data.Paged
 import app.koma.ui.GlassIconButton
 import app.koma.ui.HeaderAction
+import app.koma.ui.LIBRARY_STATUSES
+import app.koma.ui.LibraryStatus
 import app.koma.ui.TrackHeaderBackdrop
 import app.koma.ui.headerAccessory
 import coil3.ImageLoader
@@ -159,6 +162,7 @@ internal fun DiscoverView(
                 }
             null -> 0.dp
         }
+    val library = container.library.takeIf { recommendationSession.signedIn }
     val scroll = rememberScrollState()
     TrackHeaderBackdrop(scroll)
     Column(
@@ -180,6 +184,7 @@ internal fun DiscoverView(
                         feed,
                         selection,
                         container.images,
+                        library,
                         { onFeed(feed, selection) },
                         onTitle,
                     )
@@ -237,6 +242,7 @@ private fun FeedRow(
     feed: Feed,
     kinds: Set<Kind>?,
     images: ImageLoader,
+    library: LibraryRepository?,
     onOpen: () -> Unit,
     onTitle: (MediaRef) -> Unit,
 ) {
@@ -256,8 +262,8 @@ private fun FeedRow(
             ) {
                 Text("Retry ${feed.discoverTitle}")
             }
-        Preview.Loading -> FeedShelf(feed, null, images, onOpen, onTitle)
-        is Preview.Ready -> FeedShelf(feed, current.page, images, onOpen, onTitle)
+        Preview.Loading -> FeedShelf(feed, null, images, library, onOpen, onTitle)
+        is Preview.Ready -> FeedShelf(feed, current.page, images, library, onOpen, onTitle)
     }
 }
 
@@ -266,6 +272,7 @@ private fun FeedShelf(
     feed: Feed,
     page: Paged<Media>?,
     images: ImageLoader,
+    library: LibraryRepository?,
     onOpen: () -> Unit,
     onTitle: (MediaRef) -> Unit,
 ) {
@@ -298,7 +305,7 @@ private fun FeedShelf(
                 items(3) { Card(Modifier.width(CardWidth)) { DiscoverCardContent(null, images) } }
             } else {
                 items(page.items) { media ->
-                    DiscoverCard(media, images, Modifier.width(CardWidth), onTitle)
+                    DiscoverCard(media, images, library, Modifier.width(CardWidth), onTitle)
                 }
                 if (page.hasNext) {
                     item {
@@ -320,19 +327,27 @@ private fun FeedShelf(
 internal fun DiscoverCard(
     media: Media,
     images: ImageLoader,
+    library: LibraryRepository?,
     modifier: Modifier,
     onTitle: (MediaRef) -> Unit,
 ) {
+    val status = library?.let {
+        key(media.ref) {
+            val entry by
+                remember(library) { library.entry(media.ref) }.collectAsStateWithLifecycle(null)
+            entry?.entry?.status?.let { current -> LIBRARY_STATUSES.first { it.status == current } }
+        }
+    }
     Card(
         onClick = { onTitle(media.ref) },
         modifier = modifier.testTag("discover-card-${media.ref.id}"),
     ) {
-        DiscoverCardContent(media, images)
+        DiscoverCardContent(media, images, status)
     }
 }
 
 @Composable
-private fun DiscoverCardContent(media: Media?, images: ImageLoader) {
+private fun DiscoverCardContent(media: Media?, images: ImageLoader, status: LibraryStatus? = null) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(colors.surfaceContainerHighest)) {
         if (media != null) {
@@ -343,6 +358,19 @@ private fun DiscoverCardContent(media: Media?, images: ImageLoader) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),
             )
+            if (status != null) {
+                Badge(
+                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary,
+                ) {
+                    Icon(
+                        painterResource(status.icon),
+                        contentDescription = status.label,
+                        modifier = Modifier.size(14.dp).testTag("discover-status-${media.ref.id}"),
+                    )
+                }
+            }
             Badge(
                 modifier =
                     Modifier.align(Alignment.BottomStart)

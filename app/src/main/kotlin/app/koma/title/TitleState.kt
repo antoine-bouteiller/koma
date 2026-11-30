@@ -9,7 +9,6 @@ import app.koma.data.DownloadKey
 import app.koma.data.DownloadRequest
 import app.koma.data.DownloadStatus
 import app.koma.data.ListEntry
-import app.koma.data.ListStatus
 import app.koma.data.Media
 import app.koma.data.MediaDetails
 import app.koma.data.Publication
@@ -18,26 +17,14 @@ import app.koma.data.Tag
 import app.koma.data.chapterNumber
 import app.koma.data.isChapterRead
 import app.koma.data.withoutOutdatedParts
+import app.koma.ui.LIBRARY_STATUSES
+import app.koma.ui.LibraryStatus
 import app.koma.ui.formatRecentDay
 import eu.kanade.tachiyomi.source.model.SChapter
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.round
-
-/** A library status the title can be filed under. */
-data class Status(val status: ListStatus, val label: String, @DrawableRes val icon: Int)
-
-val STATUSES =
-    listOf(
-        Status(ListStatus.Reading, "Reading", R.drawable.ic_book),
-        Status(ListStatus.Rereading, "Rereading", R.drawable.ic_refresh),
-        Status(ListStatus.Planning, "Plan to read", R.drawable.ic_bookmark),
-        Status(ListStatus.Considering, "Considering", R.drawable.ic_lightbulb),
-        Status(ListStatus.Completed, "Completed", R.drawable.ic_done_all),
-        Status(ListStatus.Paused, "Paused", R.drawable.ic_pause),
-        Status(ListStatus.Dropped, "Dropped", R.drawable.ic_block),
-    )
 
 /** The user's rating of a title in the library. */
 data class Rating(
@@ -59,7 +46,7 @@ data class TitleState(
     val title: String,
     val cover: String,
     /** Null when the title is not in the library. */
-    val status: Status?,
+    val status: LibraryStatus?,
     /** Null when the title is not in the library. */
     val rating: Rating?,
     /** The change being saved. */
@@ -303,7 +290,7 @@ fun titleState(
     TitleState(
         title = details?.media?.title?.ifEmpty { null } ?: media?.title.orEmpty(),
         cover = details?.media?.cover?.ifEmpty { null } ?: media?.cover.orEmpty(),
-        status = entry?.let { e -> STATUSES.first { it.status == e.status } },
+        status = entry?.let { e -> LIBRARY_STATUSES.first { it.status == e.status } },
         rating =
             entry?.let {
                 val score = it.score ?: 0.0

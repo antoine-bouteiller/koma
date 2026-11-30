@@ -83,6 +83,8 @@ import app.koma.data.MediaRef
 import app.koma.ui.ConnectedShapes
 import app.koma.ui.GlassIconButton
 import app.koma.ui.HeaderAction
+import app.koma.ui.LIBRARY_STATUSES
+import app.koma.ui.LibraryStatus
 import app.koma.ui.PillButton
 import app.koma.ui.PillShape
 import app.koma.ui.ScreenColors
@@ -517,7 +519,11 @@ private val RatingWidth = 96.dp
 /** The statuses as a grid of tiles, two to a row; a lone last tile spans the row. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StatusSheet(current: Status?, onPick: (ListStatus) -> Unit, onDismiss: () -> Unit) {
+private fun StatusSheet(
+    current: LibraryStatus?,
+    onPick: (ListStatus) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     // The tapped tile takes the selection while the sheet slides away.
@@ -536,7 +542,7 @@ private fun StatusSheet(current: Status?, onPick: (ListStatus) -> Unit, onDismis
                     ),
                 modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
             )
-            for (row in STATUSES.chunked(2)) {
+            for (row in LIBRARY_STATUSES.chunked(2)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (status in row) {
                         StatusTile(
@@ -564,7 +570,7 @@ private fun StatusSheet(current: Status?, onPick: (ListStatus) -> Unit, onDismis
  */
 @Composable
 private fun StatusTile(
-    status: Status,
+    status: LibraryStatus,
     selected: Boolean,
     wide: Boolean,
     onClick: () -> Unit,

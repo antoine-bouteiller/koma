@@ -1,6 +1,7 @@
 package app.koma.discover
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import app.koma.data.Feed
 import app.koma.data.Kind
+import app.koma.data.ListStatus
 import app.koma.data.Paged
 import app.koma.testing.AppHarness
 import app.koma.testing.BATCH
@@ -106,6 +108,38 @@ class DiscoverTest {
                 .getUnclippedBoundsInRoot()
         assertTrue(badge.left - card.left in 0.dp..12.dp)
         assertTrue(title.top - badge.bottom in 0.dp..20.dp)
+    }
+
+    @Test
+    fun `Discover cards show the current library status on the top left`() {
+        val backend = FakeBackend()
+        val saved = backend.add("saved", "Saved title")
+        val unsaved = backend.add("unsaved", "Unsaved title")
+        backend.file(saved, ListStatus.Reading)
+        backend.onDiscover = { feed, _, _ ->
+            if (feed == Feed.Trending) Paged(backend.media(listOf(saved, unsaved)), false) else null
+        }
+        app.backend = backend
+        openDiscover()
+
+        val status = app.compose.onNodeWithTag("discover-status-saved", useUnmergedTree = true)
+        status.assertContentDescriptionEquals("Reading")
+        val card = app.node("discover-card-saved").getUnclippedBoundsInRoot()
+        val badge = status.getUnclippedBoundsInRoot()
+        assertTrue(badge.left - card.left in 0.dp..16.dp)
+        assertTrue(badge.top - card.top in 0.dp..16.dp)
+        app.compose
+            .onNodeWithTag("discover-status-unsaved", useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        app.work { app.container.library.setStatus(saved, ListStatus.Paused) }
+        status.assertContentDescriptionEquals("Paused")
+        app.tap("discover-title-trending")
+        app.has("discover-grid")
+        status.assertContentDescriptionEquals("Paused")
+        app.work { app.container.account.signOut() }
+        app.has("discover-card-saved")
+        status.assertDoesNotExist()
     }
 
     @Test
