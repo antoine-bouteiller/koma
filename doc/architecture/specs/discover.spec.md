@@ -1,6 +1,6 @@
 ---
 title: Koma Discover
-status: implementing
+status: implemented
 author: Antoine Bouteiller
 date: 2026-11-30
 module:
