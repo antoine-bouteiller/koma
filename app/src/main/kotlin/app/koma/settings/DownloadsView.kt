@@ -2,22 +2,23 @@ package app.koma.settings
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -25,8 +26,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,7 +50,6 @@ internal fun DownloadsView(container: AppContainer) {
 
 @Composable
 private fun Downloads(page: DownloadsPage, model: DownloadsViewModel) {
-    var count by rememberSaveable { mutableStateOf(page.nextCount) }
     SettingsSection("Automatic downloads", R.drawable.ic_download) {
         SettingsGroup(
             listOf(
@@ -76,34 +76,7 @@ private fun Downloads(page: DownloadsPage, model: DownloadsViewModel) {
                     )
                 },
                 GroupRow { shape ->
-                    SettingsCard(shape) {
-                        Column(Modifier.padding(16.dp)) {
-                            OutlinedTextField(
-                                count,
-                                onValueChange = {
-                                    count = it
-                                    model.setNextCount(it)
-                                },
-                                modifier = Modifier.fillMaxWidth().testTag("downloads-next-count"),
-                                label = { Text("Auto download next chapters on read") },
-                                placeholder = { Text("Off") },
-                                isError = page.nextCountError != null,
-                                singleLine = true,
-                                keyboardOptions =
-                                    KeyboardOptions(keyboardType = KeyboardType.Number),
-                            )
-                            page.nextCountError?.let {
-                                Text(
-                                    it,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier =
-                                        Modifier.padding(top = 4.dp)
-                                            .testTag("downloads-next-count-error"),
-                                )
-                            }
-                        }
-                    }
+                    NextCountSelector(shape, page.settings.autoDownloadNext, model::setNextCount)
                 },
             )
         )
@@ -237,6 +210,51 @@ private fun Downloads(page: DownloadsPage, model: DownloadsViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp).testTag("downloads-empty"),
         )
+    }
+}
+
+private val READ_AHEAD_COUNTS = listOf(null, 10, 25, 50)
+
+private fun countLabel(count: Int?): String =
+    when (count) {
+        null -> "Off"
+        1 -> "1 chapter"
+        else -> "$count chapters"
+    }
+
+@Composable
+private fun NextCountSelector(shape: Shape, current: Int?, onSelect: (Int?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SettingsRow(
+            title = "Auto download next chapters on read",
+            icon = R.drawable.ic_download,
+            shape = shape,
+            tag = "downloads-next-count",
+            subtitle = countLabel(current),
+            onClick = { open = true },
+            trailing = {
+                Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null)
+            },
+        )
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            for (count in READ_AHEAD_COUNTS) {
+                DropdownMenuItem(
+                    text = { Text(countLabel(count)) },
+                    onClick = {
+                        open = false
+                        onSelect(count)
+                    },
+                    modifier =
+                        Modifier.semantics { selected = count == current }
+                            .testTag("downloads-next-${count ?: "off"}"),
+                    trailingIcon = {
+                        if (count == current)
+                            Icon(painterResource(R.drawable.ic_check), contentDescription = null)
+                    },
+                )
+            }
+        }
     }
 }
 

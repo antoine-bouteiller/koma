@@ -9,7 +9,6 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.AnnotatedString
 import app.koma.data.DownloadKey
 import app.koma.data.DownloadRequest
 import app.koma.data.DownloadSettings
@@ -153,41 +152,42 @@ class DownloadsTest {
     }
 
     @Test
-    fun `settings work signed out, take any positive count and stay across a restart`() {
+    fun `read ahead presets work signed out and persist across restart`() {
         openDownloads()
         app.node("downloads-auto-delete").assertIsOff()
         app.node("downloads-auto-new").assertIsOff()
+        app.node("downloads-next-count").assertTextContains("Off")
         assertEquals(DownloadSettings(), stored())
 
         app.tap("downloads-auto-delete")
         app.tap("downloads-auto-new")
-        enter("25")
+        for (count in listOf(10, 50, 25)) {
+            tapIn("downloads-next-count")
+            app.tap("downloads-next-$count")
+            assertEquals(count, stored().autoDownloadNext)
+        }
         app.reload()
         app.node("downloads-auto-delete").assertIsOn()
         app.node("downloads-auto-new").assertIsOn()
-        app.node("downloads-next-count").assertTextContains("25")
+        app.node("downloads-next-count").assertTextContains("25 chapters")
 
-        for (refused in listOf("0", "2147483648", "x")) {
-            enter(refused)
-            app.has("downloads-next-count-error")
-            assertEquals(25, stored().autoDownloadNext)
-        }
-        enter("2147483647")
-        app.missing("downloads-next-count-error")
-        assertEquals(Int.MAX_VALUE, stored().autoDownloadNext)
-        enter("")
-        app.missing("downloads-next-count-error")
+        tapIn("downloads-next-count")
+        app.tap("downloads-next-off")
         assertEquals(DownloadSettings(true, true, null), stored())
     }
 
-    // Focusing a text field leaves the Robolectric window in a state that breaks later UI tests.
-    private fun enter(text: String) {
-        app.node("downloads-next-count").performScrollTo().performSemanticsAction(
-            SemanticsActions.SetText
-        ) {
-            it(AnnotatedString(text))
-        }
-        app.awaitIdle()
+    @Test
+    fun `a previously saved custom read ahead count stays in effect until a preset is chosen`() {
+        openDownloads()
+        app.work { app.container.downloads.updateSettings { it.copy(autoDownloadNext = 7) } }
+        app.reload()
+        app.node("downloads-next-count").assertTextContains("7 chapters")
+        assertEquals(7, stored().autoDownloadNext)
+
+        tapIn("downloads-next-count")
+        app.missing("downloads-next-7")
+        app.tap("downloads-next-10")
+        assertEquals(10, stored().autoDownloadNext)
     }
 
     private fun stored() = app.work { app.container.downloads.settings().first() }

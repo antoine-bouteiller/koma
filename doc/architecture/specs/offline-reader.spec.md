@@ -46,7 +46,7 @@ how much reading material Koma fetches or keeps on the device.
 - `[SO-3]` The active chapter and APK downloads show progress in Android notifications and can
   be cancelled there independently. — demonstrated by `[VC-5]`
 - `[SO-4]` Downloads can follow new chapters and reading progress, and can be removed after the
-  user finishes reading them. — demonstrated by `[VC-6]`, `[VC-7]`
+  user finishes reading them. — demonstrated by `[VC-6]`, `[VC-7.1]`, `[VC-9]`
 
 ## Contracts
 
@@ -113,7 +113,11 @@ require the source or tracker to answer. A missing download does not change the 
 path. Removing a copy hides it from new reader openings immediately, but does not invalidate pages
 already held by an open reader. Release those files after that reader no longer needs them.
 
-### [CT-3] Downloads settings
+### ~~[CT-3] Downloads settings~~
+
+~~Read-ahead accepted a free-text positive chapter count.~~
+
+### [CT-3.1] Downloads settings
 
 Kind: config · Anchor: `app/src/main/kotlin/app/koma/settings/DownloadsView.kt`,
 `app/src/main/kotlin/app/koma/data/DownloadSettings.kt`
@@ -122,7 +126,10 @@ Kind: config · Anchor: `app/src/main/kotlin/app/koma/settings/DownloadsView.kt`
 | --- | --- | --- |
 | Auto delete download on read | Off, On | Off |
 | Auto download new chapters | Off, On | Off |
-| Auto download next chapters on read | Off or a positive chapter count `X` | Off |
+| Auto download next chapters on read | Off, 10, 25, 50 | Off |
+
+The read-ahead selector shows the saved count. A previously saved custom count stays selected in
+effect until the user chooses a preset. The selector does not offer new custom counts.
 
 Settings → Downloads shows the active chapter above the waiting queue, with progress and Cancel.
 Each waiting row has reorder and Remove actions. Failed entries show Retry and Remove. Completed
@@ -198,14 +205,17 @@ separate. When Android hides notifications, the in-app queue and update dialog s
   with an established list and new shown, hidden and already-read chapters. Only the new shown
   unread chapters queue. An initial list and a repeated refresh enqueue nothing.
   — demonstrates `[SO-4]`
-- `[VC-7]` Set auto delete on and next count to 2. Open a downloaded chapter and leave before
-  finishing it: nothing is removed or queued. Finish it offline with unread B, C and D after it
+- ~~`[VC-7]` The user entered a read-ahead count of 2 in Settings.~~
+- `[VC-7.1]` With auto delete on and a stored custom count of 2, open a downloaded chapter and
+  leave before finishing it: nothing is removed or queued. Finish it offline with unread B, C and D after it
   in reading order and B already waiting. Only the finished chapter's copy is removed and only C
   is added. A tracker-only progress increase does not remove copies or add jobs. With both
   settings back off, finishing another chapter does neither. — demonstrates `[SO-4]`
 - `[VC-8]` Start and stall a chapter download from its row. The row shows an accessible progress
   indicator instead of a status label. When it finishes, tap the completed control. Delete appears
   but does not run until selected. Selecting it makes the copy unavailable. — demonstrates `[SO-1]`
+- `[VC-9]` Select 10, 25, 50 or Off and restart. The selected value persists. With a previously
+  saved 7, the row shows 7 until a preset is chosen. — demonstrates `[SO-4]`
 
 ## Caveats
 

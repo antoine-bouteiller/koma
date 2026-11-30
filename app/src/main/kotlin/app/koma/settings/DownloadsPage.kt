@@ -30,9 +30,6 @@ data class WaitingDownload(
 /** What the Downloads page shows: the settings, and the queue grouped by state. */
 data class DownloadsPage(
     val settings: DownloadSettings,
-    /** What the count field holds, which may not be a valid count. */
-    val nextCount: String,
-    val nextCountError: String?,
     val active: ActiveDownload?,
     val waiting: List<WaitingDownload>,
     val failed: List<QueuedDownload>,
@@ -42,22 +39,10 @@ data class DownloadsPage(
         get() = active == null && waiting.isEmpty() && failed.isEmpty() && downloaded.isEmpty()
 }
 
-const val NEXT_COUNT_ERROR = "Enter a whole number from 1 to 2147483647, or leave it empty."
-
-/** The count [text] enters: null for empty (off), else a positive number; fails when neither. */
-fun nextCount(text: String): Result<Int?> {
-    val entered = text.trim()
-    if (entered.isEmpty()) return Result.success(null)
-    val count = entered.takeIf { it.all { c -> c in '0'..'9' } }?.toIntOrNull()
-    return if (count != null && count > 0) Result.success(count)
-    else Result.failure(IllegalArgumentException(NEXT_COUNT_ERROR))
-}
-
 fun downloadsPage(
     settings: DownloadSettings,
     entries: List<DownloadEntry>,
     progress: ChapterDownloadProgress?,
-    draft: String?,
 ): DownloadsPage {
     fun DownloadEntry.queued() = QueuedDownload(request.key, request.title, request.chapterName)
     val waiting = entries.filter { it.status == DownloadStatus.Waiting }
@@ -65,8 +50,6 @@ fun downloadsPage(
     val current = progress?.takeIf { active != null && it.request.key == active.request.key }
     return DownloadsPage(
         settings = settings,
-        nextCount = draft ?: settings.autoDownloadNext?.toString().orEmpty(),
-        nextCountError = draft?.let { nextCount(it).exceptionOrNull()?.message },
         active =
             active?.let {
                 val total = current?.totalPages

@@ -7,7 +7,6 @@ import app.koma.data.DownloadRepository
 import app.koma.data.DownloadSettings
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -19,7 +18,6 @@ class DownloadsViewModel(
     private val downloads: DownloadRepository,
     private val work: CoroutineDispatcher,
 ) : ViewModel() {
-    private val draft = MutableStateFlow<String?>(null)
     private var countWrite: Job? = null
 
     /** Null until the stored settings and queue are read. */
@@ -28,7 +26,6 @@ class DownloadsViewModel(
                 downloads.settings(),
                 downloads.entries(),
                 downloads.activeProgress,
-                draft,
                 ::downloadsPage,
             )
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
@@ -41,14 +38,9 @@ class DownloadsViewModel(
         update { it.copy(autoDownloadNew = on) }
     }
 
-    /** Stores [text] when it is empty (off) or a positive count; else only reports it. */
-    fun setNextCount(text: String) {
-        draft.value = text
-        val count = nextCount(text)
-        if (count.isSuccess) {
-            countWrite?.cancel()
-            countWrite = update { it.copy(autoDownloadNext = count.getOrNull()) }
-        }
+    fun setNextCount(count: Int?) {
+        countWrite?.cancel()
+        countWrite = update { it.copy(autoDownloadNext = count) }
     }
 
     private fun update(change: (DownloadSettings) -> DownloadSettings) =
