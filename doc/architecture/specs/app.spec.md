@@ -44,10 +44,11 @@ Mihon is a full reader, but its library is local and trackers are attached after
 something to read happens elsewhere, and the tracker is a sync target bolted onto each entry. Koma
 inverts that. Koma is a client of one backend, MangaBaka, and that backend is the product surface:
 the account, the library and the reading history are MangaBaka's. Discovery comes from MangaBaka's
-trending, top-rated and popular lists, with its cross-site rating shown everywhere. Sources only
-supply chapters and pages, through Mihon's extension API, so Mihon's extensions can supply them. v1
-has one, Atsumaru, an aggregator whose titles carry their MangaBaka id. Reading a chapter updates
-MangaBaka without a manual step. Koma is a personal Android app in Kotlin and Jetpack Compose.
+trending, top-rated and popular lists and its personalized recommendations for signed-in readers.
+Koma shows MangaBaka's cross-site rating everywhere. Sources only supply chapters and pages,
+through Mihon's extension API, so Mihon's extensions can supply them. v1 has one, Atsumaru, an
+aggregator whose titles carry their MangaBaka id. Reading a chapter updates MangaBaka without a
+manual step. Koma is a personal Android app in Kotlin and Jetpack Compose.
 
 - `[NG-1]` iOS, macOS, web, Linux and Windows builds in v1. Android is the only shipped host.
 - `[NG-2]` A local library or local-only titles. A title exists in the app only through the
@@ -185,7 +186,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 The rest of the schema belongs to its owners: the source tables to
 `doc/architecture/specs/sources/sources.spec.md` `[CT-13.2]`, `pending_write`, `title_activity`
 and `reading_mode` to `doc/architecture/specs/reader.spec.md` `[CT-14.1]`, Discover's to
-`doc/architecture/specs/discover.spec.md` `[CT-15]`, and the download tables to
+`doc/architecture/specs/discover.spec.md` `[CT-15.1]`, and the download tables to
 `doc/architecture/specs/offline-reader.spec.md` `[CT-2]` and `[CT-3.2]`. Together they are version 2 of
 `koma.db` (`[CT-12.2]`).
 
@@ -235,7 +236,7 @@ class MediaRepository(store: Store, backend: Backend) {
 data class LibraryItem(val media: Media, val status: ListStatus, val updatedAt: Long)
 data class Library(val synced: Boolean, val items: List<LibraryItem>)
 data class TitleEntry(val entry: ListEntry, val pending: Boolean)
-data class Badge(val unread: Int, val next: String?, val unmatched: Boolean)  // next: chapter url
+data class Badge(val unread: Int, val next: String?, val unmatched: Boolean, val hiatus: Boolean)  // next: chapter url
 
 class LibraryRepository(store: Store, backend: Backend, media: MediaRepository, clock: Clock) {
     val library: Flow<Library>

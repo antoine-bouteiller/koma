@@ -8,7 +8,8 @@ import app.koma.data.MediaRef
 
 /**
  * [unread] counts the chapters its title screen shows unread. [unmatched] when no source bound it
- * on its last search. [next] is the URL of its next chapter to read, if any.
+ * on its last search. [next] is the URL of its next chapter to read, if any. [hiatus] when its
+ * publication is on hiatus.
  */
 data class Manga(
     val ref: MediaRef,
@@ -17,6 +18,7 @@ data class Manga(
     val unread: Int = 0,
     val unmatched: Boolean = false,
     val next: String? = null,
+    val hiatus: Boolean = false,
 )
 
 /** A tab of the library, in [Library.items]' order. */
@@ -49,6 +51,7 @@ fun shelves(library: Library, badges: Map<MediaRef, Badge>): List<Shelf> {
                         badge?.unread ?: 0,
                         badge?.unmatched ?: false,
                         badge?.next,
+                        badge?.hiatus ?: false,
                     )
                 },
         )

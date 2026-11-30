@@ -530,11 +530,11 @@ class ProgressOutboxTest {
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 library.badges.collect { seen += it[ref] }
             }
-        assertEquals(Badge(3, "/4.5", false), seen.last())
+        assertEquals(Badge(3, "/4.5", false, false), seen.last())
         library.queueProgress(ref, 4.5, store.generation)
-        assertEquals(Badge(2, "/4.6", false), seen.last())
+        assertEquals(Badge(2, "/4.6", false, false), seen.last())
         store.write { libraryEntryQueries.upsert("MangaBaka", "1", "Reading", 4.6, null, 0) }
-        assertEquals(Badge(1, null, false), seen.last())
+        assertEquals(Badge(1, null, false, false), seen.last())
         watching.cancel()
     }
 

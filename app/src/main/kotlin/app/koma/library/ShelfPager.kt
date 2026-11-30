@@ -212,6 +212,21 @@ private fun CoverGrid(
                         ) {
                             Text("${manga.unread}")
                         }
+                    } else if (manga.hiatus) {
+                        Badge(
+                            containerColor = Color(0xFFFFB300),
+                            contentColor = Color.Black,
+                            modifier =
+                                Modifier.align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .testTag("hiatus-${manga.ref.id}"),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_pause),
+                                contentDescription = "On hiatus",
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
                     }
                     manga.next?.let { chapter ->
                         FilledIconButton(

@@ -86,6 +86,8 @@ class LibraryUpdateTest {
     private fun unmatched(id: Int) =
         app.compose.onNodeWithTag("unmatched-$id", useUnmergedTree = true)
 
+    private fun hiatus(id: Int) = app.compose.onNodeWithTag("hiatus-$id", useUnmergedTree = true)
+
     /** Runs [check] on the Archived shelf, which Pluto is on, then goes back to Reading. */
     private fun archived(check: () -> Unit) {
         app.tap("shelf-archived")
@@ -215,6 +217,33 @@ class LibraryUpdateTest {
         )
         pull()
         unread(1).onChild().assertTextEquals("1")
+    }
+
+    @Test
+    fun `a title on hiatus with every chapter read shows a pause badge in place of its count`() {
+        library()
+        app.network.answer(
+            CHANGES,
+            200,
+            changes("c1", false, upsert(1, "reading", progress = 1), upsert(2, "completed")),
+        )
+        app.network.answer(
+            "$SERIES/1?schema=full",
+            200,
+            fullSeries(1, "Solo Leveling", status = "hiatus"),
+        )
+        app.launch()
+        hiatus(1).assertExists()
+        unread(1).assertDoesNotExist()
+
+        app.network.answer(
+            READING,
+            200,
+            chapters(chapter("solo/1", "Chapter 1", 1f), chapter("solo/2", "Chapter 2", 2f)),
+        )
+        pull()
+        unread(1).onChild().assertTextEquals("1")
+        hiatus(1).assertDoesNotExist()
     }
 
     @Test

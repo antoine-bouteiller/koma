@@ -59,9 +59,11 @@ clearUpdates:
 UPDATE chapter SET found_at = NULL WHERE found_at IS NOT NULL;
 
 -- Count only shown, unread chapters. For next, skip unnumbered chapters and pick the last in the source list.
+-- hiatus matches MediaDetails as the app's compact JSON encodes it.
 badges:
 WITH counts AS (
   SELECT e.media_id, b.manga, (b.media_id IS NOT NULL AND b.manga IS NULL) AS unmatched,
+    coalesce(instr(m.details, '"publication":"Hiatus"'), 0) > 0 AS hiatus,
     count(c.id) AS unread, max(CASE WHEN c.number IS NOT NULL THEN c.position END) AS next_position
   FROM library_entry e
   JOIN media m ON m.backend = e.backend AND m.id = e.media_id
@@ -75,7 +77,7 @@ WITH counts AS (
   WHERE e.backend = ? AND m.gone = 0
   GROUP BY e.media_id
 )
-SELECT counts.media_id, counts.unread, c.url AS next_url, counts.unmatched FROM counts
+SELECT counts.media_id, counts.unread, c.url AS next_url, counts.unmatched, counts.hiatus FROM counts
 LEFT JOIN chapter c ON c.manga = counts.manga AND c.position = counts.next_position;
 
 -- Found chapters the title still shows, including ones already read.

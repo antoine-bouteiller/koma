@@ -56,6 +56,7 @@ proves the match before binding it.
 | `[KD-33.1]` Unread badge | Each Library cover shows how many chapters its title screen shows unread (`doc/architecture/specs/reader.spec.md` `[CT-5.2]`): chapters of hidden scanlators are left out, and an unnumbered chapter counts. A title with none unread, or without a stored chapter list, shows no badge. The count is derived from the stored chapters and the title's overlay progress by one SQL aggregate, `LibraryRepository.badges` (`doc/architecture/specs/app.spec.md` `[CT-10.6]`), never stored. Only the Library shows it. | Mihon's model: the library tells which titles have chapters to read without opening them. Deriving the count follows `[KD-13]`, so it follows progress edited elsewhere and the next library update. |
 | ~~`[KD-34]` Unmatched titles~~ | ~~A title no source binds is stored as unmatched, and storing a binding clears it. A library update still searches it each time (`[C-15]`), and notifies the titles it found no source for once it ends. Each unmatched Library cover shows a red error badge in place of its unread count. A failed request marks nothing.~~ | ~~Mihon's model: a library update reports the titles it could not update. The badge tells which titles need a binding picked on their title screen without opening each one.~~ |
 | `[KD-34.1]` Unmatched titles | A title no source binds is stored as a binding with no source manga, and storing a binding replaces it. A library update still searches it each time (`[C-15]`), and notifies the titles it found no source for once it ends. Each unmatched Library cover shows a red error badge in place of its unread count. A failed request marks nothing. | Mihon's model: a library update reports the titles it could not update. The badge tells which titles need a binding picked on their title screen without opening each one. |
+| `[KD-45]` Hiatus badge | A Library cover whose title's stored details say `Publication.Hiatus`, and that shows no unread count and no unmatched badge, shows a yellow badge with a pause icon in their place. Details are those last fetched (`doc/architecture/specs/app.spec.md` `[CT-13]`); a title without stored details shows none. | A fully read title on hiatus is not waiting on a library update, so the user knows not to expect new chapters soon. |
 | ~~`[KD-35]` New chapters~~ | ~~A refetch that lists chapters the stored list lacked stores each as found, at the time it found it; a manga's first fetch finds none. The Updates tab lists the found chapters of library titles, without hidden scanlators', and tapping one opens its title. A library update then notifies the chapters it found, by title; a title screen's pull notifies nothing. Sign-out forgets the found chapters.~~ | ~~Mihon's model: the Updates tab gathers what each update brought, and a notification tells of it without opening the app. A first fetch lists a title's whole history, which is not news. The user pulling a title already sees its new chapters.~~ |
 | `[KD-35.1]` New chapters | A refetch that lists chapters the stored list lacked stores each as found (`chapter.found_at`), at the time it found it; a manga's first fetch finds none. The Updates tab lists, page by page, the found chapters of library titles, without hidden scanlators', and tapping one opens its title. A library update then notifies the chapters it found, by title; a title screen's pull notifies nothing. Sign-out forgets the found chapters. | Mihon's model: the Updates tab gathers what each update brought, and a notification tells of it without opening the app. A first fetch lists a title's whole history, which is not news. The user pulling a title already sees its new chapters. |
 | `[KD-36]` Outdated part chapters | A chapter whose number is not whole, as 126.1, is hidden once the stored list holds a chapter of a later whole number, as 127 or 127.5, whatever its scanlator. While none does, as with 126.1 and 126.2 the latest, it shows. The title screen, the unread badge, the Updates tab and the new-chapters notification leave hidden ones out. | Sources often list a hiatus or delay notice as a part chapter, which a later chapter makes stale. Hiding it everywhere keeps the badge and the Updates tab equal to what the title screen shows. |
@@ -104,6 +105,8 @@ proves the match before binding it.
   — demonstrated by `[VC-27]`
 - `[SO-20]` The user picks from the Library how often its chapters update on their own and what the
   device must offer first; the choice outlives a restart. — demonstrated by `[VC-28]`
+- `[SO-23]` A Library cover of a title on hiatus with nothing left to read shows a pause badge;
+  once a chapter is unread again, the count replaces it. — demonstrated by `[VC-42]`
 
 ## Contracts
 
@@ -489,6 +492,11 @@ title whether no source binds it (`Badge.unmatched`: a `binding` row with no man
 cover whose title it flags shows a badge in `colorScheme.error` with the error icon, tagged
 `unmatched-<id>`, instead of its unread count.
 
+`Badge.hiatus` is true when the title's stored `media.details` hold `Publication.Hiatus`; the
+aggregate matches the compact JSON `"publication":"Hiatus"` rather than decoding each title's
+details. A cover that shows neither the unmatched badge nor an unread count shows, for a flagged
+title, a badge in amber `0xFFFFB300` with the pause icon, tagged `hiatus-<id>` (`[KD-45]`).
+
 The library screen calls `startLibraryUpdate()` as `doc/architecture/specs/app.spec.md` `[KD-31.2]`
 says. It shows its refresh indicator while `syncing`, and its failed state while the library was
 never synced and `syncFailed`. The periodic work (`[CT-24]`) runs the same worker.
@@ -660,6 +668,10 @@ Source tests stub each source's API with `FakeNetwork`, through the client sourc
 - `[VC-31]` Given chapter 5 left on its second page, when a refetch lists chapter 6 first, then
   chapter 5 keeps its id and its row still says "Page 2". When a refetch drops chapter 5, its saved
   page goes with it. — demonstrates `[SO-14.1]`
+- `[VC-42]` Given the library of `[VC-21]` with progress 1 on the reading title, whose MangaBaka
+  status is `hiatus` and whose only chapter is 1, when the library opens, then its cover shows the
+  pause badge and no count; when a pull lists chapter 2, it shows 1 and no pause badge.
+  — demonstrates `[SO-23]`
 
 ## Caveats
 
