@@ -33,10 +33,9 @@ data class DownloadsPage(
     val active: ActiveDownload?,
     val waiting: List<WaitingDownload>,
     val failed: List<QueuedDownload>,
-    val downloaded: List<QueuedDownload>,
 ) {
     val empty: Boolean
-        get() = active == null && waiting.isEmpty() && failed.isEmpty() && downloaded.isEmpty()
+        get() = active == null && waiting.isEmpty() && failed.isEmpty()
 }
 
 fun downloadsPage(
@@ -44,7 +43,6 @@ fun downloadsPage(
     entries: List<DownloadEntry>,
     progress: ChapterDownloadProgress?,
 ): DownloadsPage {
-    fun DownloadEntry.queued() = QueuedDownload(request.key, request.title, request.chapterName)
     val waiting = entries.filter { it.status == DownloadStatus.Waiting }
     val active = entries.firstOrNull { it.status == DownloadStatus.Downloading }
     val current = progress?.takeIf { active != null && it.request.key == active.request.key }
@@ -67,6 +65,19 @@ fun downloadsPage(
                 WaitingDownload(entry.queued(), index > 0, index < waiting.lastIndex)
             },
         failed = entries.filter { it.status == DownloadStatus.Failed }.map { it.queued() },
-        downloaded = entries.filter { it.status == DownloadStatus.Downloaded }.map { it.queued() },
     )
 }
+
+internal data class DownloadedTitle(val title: String, val chapters: List<QueuedDownload>)
+
+internal fun downloadedTitles(entries: List<DownloadEntry>): List<DownloadedTitle> =
+    entries
+        .asSequence()
+        .filter { it.status == DownloadStatus.Downloaded }
+        .map { it.queued() }
+        .groupBy { it.key.source to it.key.mangaUrl }
+        .values
+        .map { DownloadedTitle(it.first().title, it) }
+        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+
+private fun DownloadEntry.queued() = QueuedDownload(request.key, request.title, request.chapterName)

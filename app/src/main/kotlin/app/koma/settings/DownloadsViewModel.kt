@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -28,6 +29,12 @@ class DownloadsViewModel(
                 downloads.activeProgress,
                 ::downloadsPage,
             )
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
+
+    internal val downloaded =
+        downloads
+            .entries()
+            .map(::downloadedTitles)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
     fun setAutoDeleteOnRead(on: Boolean) {

@@ -80,7 +80,9 @@ fun SettingsView(
             SettingsPage.Theme -> ThemeView(container)
             SettingsPage.Account -> AccountSettings(account, onSignIn, onSignOut)
             SettingsPage.Library -> LibrarySettingsView(container)
-            SettingsPage.Downloads -> DownloadsView(container)
+            SettingsPage.Downloads ->
+                DownloadsView(container) { onOpen(SettingsPage.DownloadedChapters) }
+            SettingsPage.DownloadedChapters -> DownloadedChaptersView(container)
             SettingsPage.Permissions -> PermissionsView(container)
         }
     }

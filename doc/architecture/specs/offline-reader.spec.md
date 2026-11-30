@@ -41,8 +41,10 @@ how much reading material Koma fetches or keeps on the device.
 
 - `[SO-1]` A user can queue one chapter or an unread batch from the title page and later open a
   completed chapter without a network. — demonstrated by `[VC-1]`, `[VC-2]`, `[VC-8]`
-- `[SO-2]` A user can see and reorder waiting chapters and cancel or remove downloads from
-  Settings → Downloads. — demonstrated by `[VC-3]`, `[VC-4]`
+- ~~`[SO-2]` Completed copies appeared in the Downloads queue.~~
+- `[SO-2.1]` Settings → Downloads manages unfinished jobs. The Downloaded chapters page lists
+  completed copies by title and lets the user remove them. — demonstrated by `[VC-3.1]`, `[VC-4]`,
+  `[VC-10]`
 - `[SO-3]` The active chapter and APK downloads show progress in Android notifications and can
   be cancelled there independently. — demonstrated by `[VC-5]`
 - `[SO-4]` Downloads can follow new chapters and reading progress, and can be removed after the
@@ -117,7 +119,11 @@ already held by an open reader. Release those files after that reader no longer 
 
 ~~Read-ahead accepted a free-text positive chapter count.~~
 
-### [CT-3.1] Downloads settings
+### ~~[CT-3.1] Downloads settings~~
+
+~~Completed entries appeared below the queue.~~
+
+### [CT-3.2] Downloads settings
 
 Kind: config · Anchor: `app/src/main/kotlin/app/koma/settings/DownloadsView.kt`,
 `app/src/main/kotlin/app/koma/data/DownloadSettings.kt`
@@ -128,14 +134,15 @@ Kind: config · Anchor: `app/src/main/kotlin/app/koma/settings/DownloadsView.kt`
 | Auto download new chapters | Off, On | Off |
 | Auto download next chapters on read | Off, 10, 25, 50 | Off |
 
-The read-ahead selector shows the saved count. A previously saved custom count stays selected in
-effect until the user chooses a preset. The selector does not offer new custom counts.
+The read-ahead selector shows the saved count. A previously saved custom count stays in effect
+until the user chooses a preset. The selector does not offer new custom counts.
 
 Settings → Downloads shows the active chapter above the waiting queue, with progress and Cancel.
 Each waiting row has reorder and Remove actions. Failed entries show Retry and Remove. Completed
-entries show Remove, including copies no longer listed on a title page. Queue, copies and settings
-stay on the device across sign-outs. Changing a setting does not rewrite the queue or backfill
-chapters.
+copies do not appear in the queue. The Downloaded chapters row opens a separate page grouped by
+stored source title. Each completed copy can be removed there, even if no title page lists it.
+Queue, copies and settings stay on the device across sign-outs. Changing a setting does not
+rewrite the queue or backfill chapters.
 
 ### [CT-4] Automatic triggers
 
@@ -189,13 +196,14 @@ separate. When Android hides notifications, the in-app queue and update dialog s
   image cache and the tracker and source unreachable. Open the first chapter from its stored title
   and read into the second. Both render in source order without requesting page lists or images.
   — demonstrates `[SO-1]`
-- `[VC-3]` With A active and B, C and D waiting, move D before B and remove C. A stays active.
+- ~~`[VC-3]` The completed copy was removed directly from the queue.~~
+- `[VC-3.1]` With A active and B, C and D waiting, move D before B and remove C. A stays active.
   Kill and restart the process before A completes. A starts over, then D downloads, then B starts.
-  C never starts. Cancel B in Settings and confirm it does not publish a copy. Remove D in Settings
-  and confirm it is no longer available offline. — demonstrates `[SO-2]`
+  C never starts. Cancel B in Settings and confirm it does not publish a copy. D leaves the queue
+  when complete. — demonstrates `[SO-2.1]`
 - `[VC-4]` Fail the last page of a chapter after the first page has been stored. The chapter is
   not available offline, Settings shows Retry, and the next job runs. Retrying stores a complete
-  copy with no staged files from the failed attempt. — demonstrates `[SO-2]`
+  copy with no staged files from the failed attempt. — demonstrates `[SO-2.1]`
 - `[VC-5]` On an Android device with notifications enabled, stall a chapter transfer and an APK
   transfer while both are active. Each notification shows its own progress. Cancel the chapter.
   Invoke its old Cancel action after the next chapter starts. The next chapter continues. Cancel
@@ -216,10 +224,13 @@ separate. When Android hides notifications, the in-app queue and update dialog s
   but does not run until selected. Selecting it makes the copy unavailable. — demonstrates `[SO-1]`
 - `[VC-9]` Select 10, 25, 50 or Off and restart. The selected value persists. With a previously
   saved 7, the row shows 7 until a preset is chosen. — demonstrates `[SO-4]`
+- `[VC-10]` With completed copies from two titles, the queue contains neither title's copies.
+  Open Downloaded chapters. The copies are grouped by title. Removing one makes only that copy
+  unavailable, even when its chapter is no longer listed. — demonstrates `[SO-2.1]`
 
 ## Caveats
 
 - `[C-1]` Downloads do not create a separate offline library. A copy no longer reachable from its
-  title's shown list can still be removed in Downloads settings.
+  title's shown list can still be removed on the Downloaded chapters page.
 - `[C-2]` Android may defer background work and can hide notifications. The queue remains visible
   and editable in the app while work waits.

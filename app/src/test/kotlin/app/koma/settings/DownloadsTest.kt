@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import app.koma.data.DownloadKey
@@ -124,7 +125,7 @@ class DownloadsTest {
     }
 
     @Test
-    fun `failed downloads retry and remove, and completed copies remove without a title page`() {
+    fun `failed jobs stay in the queue for retry but completed jobs leave it`() {
         val source = FlakySource()
         app.network.answer("$TEST_SOURCE/img/", 200, "page".toByteArray(), "image/png")
         app.sources = { listOf(CatalogSource(source)) }
@@ -136,19 +137,46 @@ class DownloadsTest {
         app.tap("settings-downloads")
 
         assertEquals(listOf(tag("bad")), rows("downloads-failed"))
-        assertEquals(listOf(tag("good")), rows("downloads-downloaded"))
+        app.missing("${tag("good")}-title")
 
         source.failing = false
         tapIn("${tag("bad")}-retry")
         assertEquals(listOf(tag("bad")), rows("downloads-waiting"))
         val second = app.startDownloads()
         app.work { second.join() }
-        assertEquals(listOf(tag("good"), tag("bad")), rows("downloads-downloaded"))
+        app.has("downloads-empty")
+        app.missing("${tag("bad")}-title")
+    }
 
-        tapIn("${tag("good")}-remove")
-        assertEquals(listOf(tag("bad")), rows("downloads-downloaded"))
-        assertNull(app.work { app.container.downloads.localPages(request("good").key) })
-        assertNotNull(app.work { app.container.downloads.localPages(request("bad").key) })
+    @Test
+    fun `downloaded chapters are grouped by title on a separate page and can be removed there`() {
+        app.network.answer("$TEST_SOURCE/img/", 200, "page".toByteArray(), "image/png")
+        app.sources = { listOf(CatalogSource(FlakySource(failing = false))) }
+        openDownloads()
+        val other = DownloadRequest(DownloadKey(77, "other", "A"), "Other Title", "Chapter A")
+        app.work { app.container.downloads.enqueue(listOf(request("A"), other, request("B"))) }
+        val worker = app.startDownloads()
+        app.work { worker.join() }
+
+        app.has("downloads-empty")
+        app.missing("${tag("A")}-title")
+        tapIn("downloads-completed")
+        app.text("title-downloaded-chapters", "Downloaded chapters")
+        app.compose.onNodeWithText("Solo Leveling").assertExists()
+        app.compose.onNodeWithText("Other Title").assertExists()
+        assertEquals(listOf(tag("A"), tag("B")), rows("downloaded-title-77-listing"))
+        assertEquals(listOf("queue-77-other-A"), rows("downloaded-title-77-other"))
+
+        tapIn("${tag("A")}-remove")
+        assertEquals(listOf(tag("B")), rows("downloaded-title-77-listing"))
+        assertEquals(listOf("queue-77-other-A"), rows("downloaded-title-77-other"))
+        assertNull(app.work { app.container.downloads.localPages(request("A").key) })
+        assertNotNull(
+            app.work { app.container.downloads.localPages(other.key)?.use { it.pages.size } }
+        )
+        app.back()
+        app.text("title-downloads", "Downloads")
+        app.has("downloads-empty")
     }
 
     @Test

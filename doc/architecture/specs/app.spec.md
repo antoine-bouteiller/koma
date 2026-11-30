@@ -186,7 +186,7 @@ The rest of the schema belongs to its owners: the source tables to
 `doc/architecture/specs/sources/sources.spec.md` `[CT-13.2]`, `pending_write`, `title_activity`
 and `reading_mode` to `doc/architecture/specs/reader.spec.md` `[CT-14.1]`, Discover's to
 `doc/architecture/specs/discover.spec.md` `[CT-15]`, and the download tables to
-`doc/architecture/specs/offline-reader.spec.md` `[CT-2]` and `[CT-3]`. Together they are version 2 of
+`doc/architecture/specs/offline-reader.spec.md` `[CT-2]` and `[CT-3.2]`. Together they are version 2 of
 `koma.db` (`[CT-12.2]`).
 
 `status` and `kind` hold enum names. `media` absorbs the details, the reading direction and the

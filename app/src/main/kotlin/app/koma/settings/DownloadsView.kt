@@ -42,14 +42,14 @@ import app.koma.ui.SettingsSwitchRow
 
 /** The download queue, and what Koma downloads or deletes on its own. */
 @Composable
-internal fun DownloadsView(container: AppContainer) {
+internal fun DownloadsView(container: AppContainer, openDownloaded: () -> Unit) {
     val model = viewModel { DownloadsViewModel(container.downloads, container.work) }
     val page by model.page.collectAsStateWithLifecycle()
-    page?.let { Downloads(it, model) }
+    page?.let { Downloads(it, model, openDownloaded) }
 }
 
 @Composable
-private fun Downloads(page: DownloadsPage, model: DownloadsViewModel) {
+private fun Downloads(page: DownloadsPage, model: DownloadsViewModel, openDownloaded: () -> Unit) {
     SettingsSection("Automatic downloads", R.drawable.ic_download) {
         SettingsGroup(
             listOf(
@@ -81,6 +81,19 @@ private fun Downloads(page: DownloadsPage, model: DownloadsViewModel) {
             )
         )
     }
+    SettingsGroup(
+        listOf(
+            GroupRow { shape ->
+                SettingsRow(
+                    title = "Downloaded chapters",
+                    icon = R.drawable.ic_check,
+                    shape = shape,
+                    tag = "downloads-completed",
+                    onClick = openDownloaded,
+                )
+            }
+        )
+    )
     page.active?.let { active ->
         SettingsSection("Downloading", R.drawable.ic_download) {
             SettingsGroup(
@@ -186,13 +199,22 @@ private fun Downloads(page: DownloadsPage, model: DownloadsViewModel) {
             }
         }
     }
-    if (page.downloaded.isNotEmpty()) {
-        SettingsSection("Downloaded", R.drawable.ic_check) {
-            Column(Modifier.testTag("downloads-downloaded")) {
+    if (page.empty) DownloadListNote("Download queue is empty.", "downloads-empty")
+}
+
+@Composable
+internal fun DownloadedChaptersView(container: AppContainer) {
+    val model = viewModel { DownloadsViewModel(container.downloads, container.work) }
+    val downloaded by model.downloaded.collectAsStateWithLifecycle()
+    val titles = downloaded ?: return
+    for (title in titles) {
+        val key = title.chapters.first().key
+        Column(Modifier.testTag("downloaded-title-${key.source}-${key.mangaUrl}")) {
+            SettingsSection(title.title, R.drawable.ic_book) {
                 SettingsGroup(
-                    page.downloaded.map { download ->
+                    title.chapters.map { download ->
                         GroupRow { shape ->
-                            QueueRow(download, shape) {
+                            QueueRow(download, shape, showTitle = false) {
                                 RowAction("Remove", R.drawable.ic_close, "${download.tag}-remove") {
                                     model.remove(download.key)
                                 }
@@ -203,14 +225,17 @@ private fun Downloads(page: DownloadsPage, model: DownloadsViewModel) {
             }
         }
     }
-    if (page.empty) {
-        Text(
-            "No downloads yet.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp).testTag("downloads-empty"),
-        )
-    }
+    if (titles.isEmpty()) DownloadListNote("No chapters downloaded.", "downloaded-empty")
+}
+
+@Composable
+private fun DownloadListNote(message: String, tag: String) {
+    Text(
+        message,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp).testTag(tag),
+    )
 }
 
 private val READ_AHEAD_COUNTS = listOf(null, 10, 25, 50)
@@ -262,6 +287,7 @@ private fun NextCountSelector(shape: Shape, current: Int?, onSelect: (Int?) -> U
 private fun QueueRow(
     download: QueuedDownload,
     shape: Shape,
+    showTitle: Boolean = true,
     actions: @Composable () -> Unit,
 ) {
     SettingsRow(
@@ -269,7 +295,7 @@ private fun QueueRow(
         icon = R.drawable.ic_download,
         shape = shape,
         tag = download.tag,
-        subtitle = download.title,
+        subtitle = download.title.takeIf { showTitle },
         trailing = { Row { actions() } },
     )
 }
