@@ -1,16 +1,10 @@
 package app.koma.library
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -20,7 +14,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -40,22 +33,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.koma.R
 import app.koma.data.MediaRef
+import app.koma.ui.CoverCard
 import app.koma.ui.EmptyState
 import app.koma.ui.TrackHeaderBackdrop
 import app.koma.ui.headerAccessory
 import coil3.ImageLoader
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
 /** The shelves' tabs, shown in the screen header, over a pager of their cover grids. */
@@ -167,90 +156,71 @@ private fun CoverGrid(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(shelf.items, key = { it.ref.id }) { manga ->
-            Column(
-                Modifier.animateItem()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button) { onOpen(manga.ref) }
-                    .testTag("manga-${manga.ref.id}"),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            CoverCard(
+                title = manga.title,
+                cover = manga.cover,
+                images = images,
+                modifier = Modifier.animateItem().testTag("manga-${manga.ref.id}"),
+                onClick = { onOpen(manga.ref) },
             ) {
-                Box {
-                    AsyncImage(
-                        model = manga.cover,
-                        contentDescription = null,
-                        imageLoader = images,
-                        contentScale = ContentScale.Crop,
+                if (manga.unmatched) {
+                    Badge(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
                         modifier =
-                            Modifier.fillMaxWidth()
-                                .aspectRatio(2f / 3f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                    )
-                    if (manga.unmatched) {
-                        Badge(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                            modifier =
-                                Modifier.align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .testTag("unmatched-${manga.ref.id}"),
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_error),
-                                contentDescription = "No source found",
-                                modifier = Modifier.size(12.dp),
-                            )
-                        }
-                    } else if (manga.unread > 0) {
-                        Badge(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier =
-                                Modifier.align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .testTag("unread-${manga.ref.id}"),
-                        ) {
-                            Text("${manga.unread}")
-                        }
-                    } else if (manga.hiatus) {
-                        Badge(
-                            containerColor = Color(0xFFFFB300),
-                            contentColor = Color.Black,
-                            modifier =
-                                Modifier.align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .testTag("hiatus-${manga.ref.id}"),
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_pause),
-                                contentDescription = "On hiatus",
-                                modifier = Modifier.size(12.dp),
-                            )
-                        }
+                            Modifier.align(Alignment.TopEnd)
+                                .padding(6.dp)
+                                .testTag("unmatched-${manga.ref.id}"),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_error),
+                            contentDescription = "No source found",
+                            modifier = Modifier.size(12.dp),
+                        )
                     }
-                    manga.next?.let { chapter ->
-                        FilledIconButton(
-                            onClick = { onRead(manga.ref, chapter) },
-                            modifier =
-                                Modifier.align(Alignment.BottomEnd)
-                                    .padding(6.dp)
-                                    .size(36.dp)
-                                    .testTag("play-${manga.ref.id}"),
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_play),
-                                contentDescription = "Read",
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                } else if (manga.unread > 0) {
+                    Badge(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier =
+                            Modifier.align(Alignment.TopEnd)
+                                .padding(6.dp)
+                                .testTag("unread-${manga.ref.id}"),
+                    ) {
+                        Text("${manga.unread}")
+                    }
+                } else if (manga.hiatus) {
+                    Badge(
+                        containerColor = Color(0xFFFFB300),
+                        contentColor = Color.Black,
+                        modifier =
+                            Modifier.align(Alignment.TopEnd)
+                                .padding(6.dp)
+                                .testTag("hiatus-${manga.ref.id}"),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_pause),
+                            contentDescription = "On hiatus",
+                            modifier = Modifier.size(12.dp),
+                        )
                     }
                 }
-                Text(
-                    manga.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                manga.next?.let { chapter ->
+                    FilledIconButton(
+                        onClick = { onRead(manga.ref, chapter) },
+                        modifier =
+                            Modifier.align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .size(36.dp)
+                                .testTag("play-${manga.ref.id}"),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_play),
+                            contentDescription = "Read",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             }
         }
     }

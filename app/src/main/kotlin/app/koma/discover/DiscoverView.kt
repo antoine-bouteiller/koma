@@ -1,13 +1,10 @@
 package app.koma.discover
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,12 +13,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +34,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -48,7 +42,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,14 +55,13 @@ import app.koma.data.LibraryRepository
 import app.koma.data.Media
 import app.koma.data.MediaRef
 import app.koma.data.Paged
+import app.koma.ui.CoverCard
 import app.koma.ui.GlassIconButton
 import app.koma.ui.HeaderAction
 import app.koma.ui.LIBRARY_STATUSES
-import app.koma.ui.LibraryStatus
 import app.koma.ui.TrackHeaderBackdrop
 import app.koma.ui.headerAccessory
 import coil3.ImageLoader
-import coil3.compose.AsyncImage
 import java.io.IOException
 
 internal val Feed.discoverTitle: String
@@ -314,7 +306,7 @@ private fun FeedShelf(
                     ),
         ) {
             if (page == null) {
-                items(3) { Card(Modifier.width(CardWidth)) { DiscoverCardContent(null, images) } }
+                items(3) { CoverCard(null, null, images, Modifier.width(CardWidth)) }
             } else {
                 items(page.items) { media ->
                     DiscoverCard(media, images, library, Modifier.width(CardWidth), onTitle)
@@ -359,67 +351,37 @@ internal fun DiscoverCard(
             entry?.entry?.status?.let { current -> LIBRARY_STATUSES.first { it.status == current } }
         }
     }
-    Card(
-        onClick = { onTitle(media.ref) },
+    CoverCard(
+        title = media.title,
+        cover = media.cover,
+        images = images,
         modifier = modifier.testTag("discover-card-${media.ref.id}"),
+        onClick = { onTitle(media.ref) },
     ) {
-        DiscoverCardContent(media, images, status)
-    }
-}
-
-@Composable
-private fun DiscoverCardContent(media: Media?, images: ImageLoader, status: LibraryStatus? = null) {
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(colors.surfaceContainerHighest)) {
-        if (media != null) {
-            AsyncImage(
-                model = media.cover,
-                imageLoader = images,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
-            if (status != null) {
-                Badge(
-                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
-                    containerColor = colors.primary,
-                    contentColor = colors.onPrimary,
-                ) {
-                    Icon(
-                        painterResource(status.icon),
-                        contentDescription = status.label,
-                        modifier = Modifier.size(14.dp).testTag("discover-status-${media.ref.id}"),
-                    )
-                }
-            }
+        val colors = MaterialTheme.colorScheme
+        if (status != null) {
             Badge(
-                modifier =
-                    Modifier.align(Alignment.BottomStart)
-                        .padding(6.dp)
-                        .testTag("discover-rating-${media.ref.id}"),
-                containerColor = colors.inverseSurface,
-                contentColor = colors.inverseOnSurface,
+                modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                containerColor = colors.primary,
+                contentColor = colors.onPrimary,
             ) {
-                Icon(painterResource(R.drawable.ic_star), "Catalog rating", Modifier.size(12.dp))
-                Text(media.score?.toString() ?: "Unrated", Modifier.padding(start = 2.dp))
+                Icon(
+                    painterResource(status.icon),
+                    contentDescription = status.label,
+                    modifier = Modifier.size(14.dp).testTag("discover-status-${media.ref.id}"),
+                )
             }
         }
-    }
-    Box(
-        Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text(
-            media?.title.orEmpty(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (media == null) {
-            Box(
-                Modifier.size(72.dp, 8.dp)
-                    .background(colors.surfaceContainerHighest, RoundedCornerShape(4.dp))
-            )
+        Badge(
+            modifier =
+                Modifier.align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .testTag("discover-rating-${media.ref.id}"),
+            containerColor = colors.inverseSurface,
+            contentColor = colors.inverseOnSurface,
+        ) {
+            Icon(painterResource(R.drawable.ic_star), "Catalog rating", Modifier.size(12.dp))
+            Text(media.score?.toString() ?: "Unrated", Modifier.padding(start = 2.dp))
         }
     }
 }
