@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.koma.data.BackendId
+import app.koma.data.Candidate
 import app.koma.data.DownloadKey
 import app.koma.data.DownloadRequest
 import app.koma.data.DownloadStatus
@@ -29,6 +30,7 @@ import app.koma.testing.fullSeries
 import app.koma.testing.mangas
 import app.koma.testing.series
 import app.koma.testing.upsert
+import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -219,6 +221,43 @@ class AutomaticDownloadReaderTest {
         )
         assertEquals(scheduled + 1, app.downloadsScheduled.get())
         assertFalse(page.exists())
+    }
+
+    @Test
+    fun `a late page callback cannot record a fresh finish after the reader closes`() {
+        launch()
+        val before = statuses()
+        val model = open()
+        val loaded = model.state.value.chapters.first()
+        leave()
+
+        app.work { model.shown(loaded, loaded.pages.lastIndex) }
+
+        assertNull(app.work { app.container.library.entry(ref).first()?.entry?.progress })
+        assertEquals(before, statuses())
+    }
+
+    @Test
+    fun `a reader on a replaced source binding cannot delete its old copy or queue successors`() {
+        launch()
+        val before = statuses()
+        val scheduled = app.downloadsScheduled.get()
+        val model = open()
+        val loaded = model.state.value.chapters.first()
+        val manga =
+            SManga.create().apply {
+                url = "replacement"
+                title = "Replacement"
+            }
+
+        app.work {
+            app.container.sources.bind(ref, Candidate(source.id, source.name, manga))
+            model.shown(loaded, loaded.pages.lastIndex)
+        }
+
+        assertEquals(before, statuses())
+        assertEquals(scheduled, app.downloadsScheduled.get())
+        leave()
     }
 
     @Test

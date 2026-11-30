@@ -82,6 +82,24 @@ class AutomaticDownloadRefreshTest {
     }
 
     @Test
+    fun `retrying a failed title refresh queues unread discoveries on the established list`() {
+        launch()
+        app.network.answer(listing, 200, chapters(firstChapter))
+        app.work { app.container.updater.refresh() }
+        app.tap("manga-${ref.id}")
+        app.network.fail(listing)
+        pullTitle()
+        app.has("chapters-retry")
+
+        app.network.answer(listing, 200, chapters(chapter("new", "New chapter", 2f), firstChapter))
+        app.tap("chapters-retry")
+
+        app.has("chapter-new")
+        assertEquals(listOf("new"), queued())
+        assertEquals(1, app.downloadsScheduled.get())
+    }
+
+    @Test
     fun `a title no longer in the library still refreshes but queues nothing`() {
         launch()
         app.network.answer(listing, 200, chapters(firstChapter))
@@ -238,7 +256,7 @@ class AutomaticDownloadRefreshTest {
         assertEquals(0, app.downloadsScheduled.get())
 
         // The tracker is down: only the local overlay knows that chapter 2 was read.
-        app.work { app.container.library.queueProgress(ref, 2.0, 0) }
+        app.work { app.container.library.queueProgress(ref, 2.0, app.container.accountGeneration) }
         app.network.answer(
             listing,
             200,

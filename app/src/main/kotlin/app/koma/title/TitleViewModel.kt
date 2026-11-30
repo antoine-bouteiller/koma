@@ -15,7 +15,6 @@ import app.koma.ui.theme.seedColor
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
-import eu.kanade.tachiyomi.source.model.SChapter
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -204,10 +203,7 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
             // A pull never searches the sources: only a stored binding has chapters to refetch.
             val binding = container.sources.binding(ref).first()
             if (binding == null) reading.value ?: Chapters.Loading
-            else {
-                val chapters = container.sources.refreshChapters(ref, binding, generation)
-                if (chapters == null) Chapters.Failed else showBound(binding, chapters)
-            }
+            else bound(binding, refreshGeneration = generation, pickIfUnavailable = false)
         }
     }
 
@@ -232,9 +228,12 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
     private fun listChapters(fetch: Boolean, keep: Boolean) {
         val details = details ?: return
         if (!hasSources) return
+        val generation = container.accountGeneration
         read(keep) {
-            val binding = container.sources.resolve(details)
-            if (binding == null) picking(details, cancel = false) else bound(binding, fetch)
+            val stored = if (fetch) container.sources.binding(ref).first() else null
+            val binding = stored ?: container.sources.resolve(details)
+            if (binding == null) picking(details, cancel = false)
+            else bound(binding, fetch, refreshGeneration = generation.takeIf { stored != null })
         }
     }
 
@@ -286,17 +285,20 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
     private suspend fun bound(
         binding: Binding,
         fetch: Boolean = false,
+        refreshGeneration: Int? = null,
+        pickIfUnavailable: Boolean = true,
     ): Chapters {
         val chapters =
-            container.sources.chapters(binding, refresh = fetch)
-                ?: return picking(checkNotNull(details), cancel = false)
-        return showBound(binding, chapters)
-    }
-
-    private fun showBound(binding: Binding, chapters: List<SChapter>): Chapters.Bound =
-        boundChapters(chapters, changeable = container.sources.count > 1, binding).also {
+            if (refreshGeneration == null) container.sources.chapters(binding, refresh = fetch)
+            else container.sources.refreshChapters(ref, binding, refreshGeneration)
+        if (chapters == null) {
+            return if (pickIfUnavailable) picking(checkNotNull(details), cancel = false)
+            else Chapters.Failed
+        }
+        return boundChapters(chapters, changeable = container.sources.count > 1, binding).also {
             bound = it
         }
+    }
 
     /** Shows or hides the chapters of [scanlator]. */
     fun showScanlator(scanlator: String, shown: Boolean) {
