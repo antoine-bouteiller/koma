@@ -2,6 +2,7 @@ package app.koma
 
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import app.koma.testing.AppHarness
+import app.koma.testing.FakeBackend
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -14,6 +15,7 @@ class AppTest {
 
     @Test
     fun `the app opens on the Library tab, and each tab opens its own screen`() {
+        app.backend = FakeBackend(signedIn = false)
         app.launch()
         app.selected("tab-library")
         app.text("title-library", "Library")
@@ -26,7 +28,7 @@ class AppTest {
         app.tap("tab-discover")
         app.selected("tab-discover")
         app.text("title-discover", "Discover")
-        app.has("empty-discover")
+        app.has("discover-search")
         app.tap("tab-settings")
         app.selected("tab-settings")
         app.text("title-settings", "Settings")

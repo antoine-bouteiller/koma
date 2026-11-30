@@ -94,7 +94,16 @@ class DiscoverRepository(
         }
 
     private fun pager(load: suspend (Int) -> Paged<Media>?): Flow<PagingData<Media>> =
-        Pager(PagingConfig(PAGE_SIZE, maxSize = MAX_ITEMS, enablePlaceholders = false), 1) {
+        Pager(
+                PagingConfig(
+                    pageSize = PAGE_SIZE,
+                    prefetchDistance = 4,
+                    initialLoadSize = PAGE_SIZE,
+                    maxSize = MAX_ITEMS,
+                    enablePlaceholders = false,
+                ),
+                initialKey = 1,
+            ) {
                 object : PagingSource<Int, Media>() {
                     override fun getRefreshKey(state: PagingState<Int, Media>): Int? = null
 

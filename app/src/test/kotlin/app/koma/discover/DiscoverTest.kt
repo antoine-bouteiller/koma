@@ -1,0 +1,396 @@
+package app.koma.discover
+
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import app.koma.data.Feed
+import app.koma.data.Kind
+import app.koma.data.Paged
+import app.koma.testing.AppHarness
+import app.koma.testing.BATCH
+import app.koma.testing.CHANGES
+import app.koma.testing.FakeBackend
+import app.koma.testing.batch
+import app.koma.testing.changes
+import app.koma.testing.series
+import java.io.IOException
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+private const val SEARCH = "https://api.mangabaka.org/v1/series/search"
+private const val TRENDING = "$SEARCH?sort_by=trending_7d"
+private const val TOP = "$SEARCH?sort_by=score_desc"
+private const val POPULAR = "$SEARCH?sort_by=popularity_desc"
+private const val FOR_ME = "https://api.mangabaka.org/v1/my/series/recommendations"
+private const val EXCLUSIONS = "&not_content_rating=erotica&not_content_rating=pornographic"
+private val ADULT_RATINGS = listOf("erotica", "pornographic")
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w420dp-h820dp")
+class DiscoverTest {
+    @get:Rule val app = AppHarness()
+
+    @Test
+    @Config(qualifiers = "w420dp-h1500dp")
+    fun `shows feeds and cards in backend order and sends the selected kind`() {
+        signedInRecommendations(21, 22)
+        app.network.answer(TRENDING, 200, page(card(1, "Trend one"), card(2, "Trend two")))
+        app.network.answer(TOP, 200, page(card(4, "Top one"), card(3, "Top two")))
+        app.network.answer(POPULAR, 200, page(card(6, "Popular one"), card(5, "Popular two")))
+        openDiscover()
+
+        assertEquals(
+            listOf("for-me", "trending", "top", "popular").map { "discover-feed-$it" },
+            app.childTags("discover-feed-rows"),
+        )
+        assertEquals(
+            listOf("discover-card-21", "discover-card-22"),
+            app.childTags("discover-row-for-me"),
+        )
+        assertEquals(
+            listOf("discover-card-1", "discover-card-2"),
+            app.childTags("discover-row-trending"),
+        )
+        assertEquals(
+            listOf("discover-card-4", "discover-card-3"),
+            app.childTags("discover-row-top"),
+        )
+        assertEquals(
+            listOf("discover-card-6", "discover-card-5"),
+            app.childTags("discover-row-popular"),
+        )
+        app.text("discover-title-for-me", "For Me")
+        app.text("discover-title-trending", "Trending")
+        app.text("discover-title-top", "Top rated")
+        app.text("discover-title-popular", "Popular")
+        app.node("discover-card-1").assertTextContains("4.2")
+
+        app.tap("discover-kind-manhwa")
+        val requests =
+            app.network.requests.filter { it.url.startsWith(SEARCH) || it.url.startsWith(FOR_ME) }
+        assertEquals(8, requests.size)
+        for (request in requests) {
+            assertEquals(listOf("20"), params(request.url, "limit"))
+            assertEquals(listOf("novel"), params(request.url, "type_not"))
+            if (request.url.startsWith(SEARCH)) assertNull(request.headers["Authorization"])
+        }
+        for (prefix in listOf(FOR_ME, TRENDING, TOP, POPULAR)) {
+            assertEquals(
+                listOf("manhwa"),
+                params(requests.last { it.url.startsWith(prefix) }.url, "type"),
+            )
+        }
+    }
+
+    @Test
+    fun `uses an injected backend and hides an unsupported feed`() {
+        app.backend =
+            FakeBackend(signedIn = false).apply {
+                val trend = add("shelf:hot", "An Impossible Trend", 4.7)
+                val top = add("shelf:high", "An Impossible Top Title")
+                onDiscover = { feed, _, _ ->
+                    when (feed) {
+                        Feed.Trending -> Paged(media(listOf(trend)), false)
+                        Feed.Top -> Paged(media(listOf(top)), false)
+                        else -> null
+                    }
+                }
+            }
+        openDiscover()
+        app.node("discover-card-shelf:hot").assertTextContains("An Impossible Trend")
+        app.node("discover-card-shelf:high").assertTextContains("An Impossible Top Title")
+        app.missing("discover-feed-popular")
+        app.tap("discover-card-shelf:hot")
+        app.text("title-name", "An Impossible Trend")
+    }
+
+    @Test
+    fun `shows kind-filtered recommendations in backend order with ratings`() {
+        app.backend =
+            FakeBackend().apply {
+                val first = add("shelf:b", "Earlier Recommendation", 3.2)
+                val second = add("shelf:a", "Later Recommendation", 4.6)
+                onDiscover = { feed, filters, _ ->
+                    if (feed == Feed.ForMe && filters.kinds == setOf(Kind.Manhwa)) {
+                        Paged(media(listOf(first, second)), false)
+                    } else null
+                }
+            }
+        openDiscover()
+        app.missing("discover-feed-for-me")
+        app.tap("discover-kind-manhwa")
+        assertEquals(
+            listOf("discover-card-shelf:b", "discover-card-shelf:a"),
+            app.childTags("discover-row-for-me"),
+        )
+        app.node("discover-card-shelf:b").assertTextContains("3.2")
+        app.node("discover-card-shelf:a").assertTextContains("4.6")
+    }
+
+    @Test
+    fun `keeps public feeds usable when recommendations are unsupported empty or fail and clears them on sign-out`() {
+        var reply: Continuation<Unit>? = null
+        var waiting = false
+        val backend =
+            FakeBackend().apply {
+                val trend = add("public", "Public Card")
+                val recommendation = add("private", "Recommendation")
+                onDiscover = { feed, filters, _ ->
+                    when (feed) {
+                        Feed.Trending -> Paged(media(listOf(trend)), false)
+                        Feed.ForMe ->
+                            when (filters.kinds?.singleOrNull()) {
+                                Kind.Manga ->
+                                    if (waiting) {
+                                        suspendCoroutine<Unit> { reply = it }
+                                        Paged(media(listOf(recommendation)), false)
+                                    } else throw IOException("No recommendations today")
+                                Kind.Manhwa -> Paged(emptyList(), false)
+                                Kind.Manhua -> Paged(media(listOf(recommendation)), false)
+                                else -> null
+                            }
+                        else -> null
+                    }
+                }
+            }
+        app.backend = backend
+        openDiscover()
+        app.missing("discover-feed-for-me")
+        app.has("discover-card-public")
+        for (kind in listOf("manga", "manhwa")) {
+            app.tap("discover-kind-$kind")
+            app.missing("discover-feed-for-me")
+            app.has("discover-card-public")
+            app.tap("discover-kind-$kind")
+        }
+        app.tap("discover-kind-manhua")
+        app.has("discover-card-private")
+        app.work { app.container.account.signOut() }
+        app.missing("discover-card-private")
+        app.has("discover-card-public")
+        app.work { app.container.account.signIn() }
+        app.has("discover-card-private")
+        app.compose.runOnIdle { waiting = true }
+        app.tap("discover-kind-manhua")
+        app.tap("discover-kind-manga")
+        val pending = checkNotNull(reply)
+        app.work { app.container.account.signOut() }
+        app.missing("discover-card-private")
+        val forMeCount = backend.calls.count { it.startsWith("discover(ForMe,") }
+        app.compose.runOnIdle { pending.resume(Unit) }
+        app.awaitIdle()
+        app.missing("discover-feed-for-me")
+        app.tap("discover-kind-manga")
+        app.tap("discover-kind-manhua")
+        app.has("discover-card-public")
+        app.missing("discover-feed-for-me")
+        assertEquals(forMeCount, backend.calls.count { it.startsWith("discover(ForMe,") })
+    }
+
+    @Test
+    fun `a failed public row can retry without losing another row`() {
+        app.network.answer(TRENDING, 200, page(card(1, "Available")))
+        app.network.answer(TOP, 500, "{}")
+        openDiscover()
+        app.has("discover-card-1")
+        app.missing("discover-feed-top")
+        app.network.answer(TOP, 200, page(card(2, "Recovered")))
+        app.tap("discover-retry-top")
+        app.has("discover-card-1")
+        app.has("discover-card-2")
+        assertEquals(1, app.network.requested(TRENDING).size)
+    }
+
+    @Test
+    fun `an offline restart restores the public cache but not recommendations`() {
+        signedInRecommendations(21)
+        app.network.answer(TRENDING, 200, page(card(1, "From the public feed")))
+        openDiscover()
+        app.has("discover-card-21")
+        app.has("discover-card-1")
+
+        app.epoch = app.epoch.plusSeconds(15 * 60L)
+        app.network.fail(FOR_ME)
+        app.network.fail(TRENDING)
+        app.reload()
+        app.has("discover-card-1")
+        app.missing("discover-card-21")
+        assertEquals(2, app.network.requested(FOR_ME).size)
+    }
+
+    @Test
+    fun `opens a feed from its title or Show more and stops paging at the end`() {
+        app.network.answer(
+            TOP,
+            200,
+            page(*(100..119).map { card(it, "Title $it") }.toTypedArray(), next = true),
+        )
+        app.network.answer(
+            "$TOP&page=2",
+            200,
+            page(card(200, "Another Title"), card(201, "Last Title")),
+        )
+        app.network.answer(POPULAR, 200, page(card(300, "One Popular Title")))
+        openDiscover()
+        app.tap("discover-kind-manhwa")
+        app.has("discover-card-300")
+        app.missing("discover-show-more-popular")
+        app.tap("discover-title-top")
+        app.has("discover-card-100")
+        val beforeScroll = app.network.requested(TOP)
+        assertTrue(beforeScroll.none { params(it, "page") == listOf("2") })
+        app.node("discover-grid").performScrollToIndex(19)
+        app.awaitIdle()
+        app.node("discover-grid").performScrollToIndex(21)
+        app.node("discover-card-201").assertTextContains("Last Title")
+        val appended = app.network.requested(TOP).filter { params(it, "page") != listOf("1") }
+        assertEquals(1, appended.size)
+        assertEquals(listOf("2"), params(appended.single(), "page"))
+        assertEquals(listOf("manhwa"), params(appended.single(), "type"))
+
+        app.back()
+        app.node("discover-row-top").performScrollToNode(hasTestTag("discover-show-more-top"))
+        app.tap("discover-show-more-top")
+        app.has("discover-card-100")
+    }
+
+    @Test
+    fun `submits search and pages through the results in relevance order`() {
+        val search = "$SEARCH?q=berserk"
+        app.network.answer(
+            search,
+            200,
+            page(
+                card(22, "Best Match"),
+                card(21, "Second Match"),
+                *(100..117).map { card(it, "Match $it") }.toTypedArray(),
+                next = true,
+            ),
+        )
+        app.network.answer("$search&page=2", 200, page(card(200, "Later Match")))
+        openDiscover()
+        app.tap("discover-kind-manhwa")
+        val field = app.node("discover-search")
+        field.performTextInput("berserk")
+        app.awaitIdle()
+        assertTrue(app.network.requested(search).isEmpty())
+        field.performImeAction()
+        app.awaitIdle()
+
+        val first = app.network.requests.single { it.url.startsWith(search) }
+        assertEquals(listOf("berserk"), params(first.url, "q"))
+        assertTrue(params(first.url, "sort_by").isEmpty())
+        assertNull(first.headers["Authorization"])
+        assertEquals(listOf("manhwa"), params(first.url, "type"))
+        assertEquals(
+            listOf("discover-card-22", "discover-card-21"),
+            app.childTags("discover-grid").take(2),
+        )
+        app.node("discover-grid").performScrollToIndex(19)
+        app.awaitIdle()
+        app.node("discover-grid").performScrollToIndex(20)
+        app.node("discover-card-200").assertTextContains("Later Match")
+        assertEquals(
+            listOf("1", "2"),
+            app.network.requested(search).map { params(it, "page").single() },
+        )
+    }
+
+    @Test
+    fun `hides adult titles by default and reloads open lists with the persisted library setting`() {
+        signedInRecommendations(21)
+        val search = "$SEARCH?q=berserk"
+        app.network.answer(
+            "$TRENDING&page=1&limit=20&type_not=novel$EXCLUSIONS",
+            200,
+            page(card(1, "Filtered Feed Card")),
+        )
+        app.network.answer(TRENDING, 200, page(card(2, "Unfiltered Feed Card")))
+        app.network.answer(
+            "$search&page=1&limit=20&type_not=novel$EXCLUSIONS",
+            200,
+            page(card(3, "Filtered Search Card")),
+        )
+        app.network.answer(search, 200, page(card(4, "Unfiltered Search Card")))
+        openDiscover()
+        app.has("discover-card-1")
+        val field = app.node("discover-search")
+        field.performTextInput("berserk")
+        field.performImeAction()
+        app.awaitIdle()
+        app.has("discover-card-3")
+        assertEquals(
+            List(5) { ADULT_RATINGS },
+            app.network.requests
+                .filter { it.url.startsWith(SEARCH) || it.url.startsWith(FOR_ME) }
+                .map { params(it.url, "not_content_rating") },
+        )
+
+        app.tap("tab-settings")
+        app.tap("settings-library")
+        app.node("discover-hide-adult").performScrollTo().assertIsOn()
+        app.tap("discover-hide-adult")
+        app.node("discover-hide-adult").assertIsOff()
+        app.back()
+        app.tap("tab-discover")
+        app.selected("tab-discover")
+        app.text("title-discover-search-results", "berserk")
+        app.has("discover-card-4")
+        app.missing("discover-card-3")
+        assertTrue(params(app.network.requested(search).last(), "not_content_rating").isEmpty())
+        app.reload()
+        app.has("discover-card-4")
+        assertTrue(params(app.network.requested(search).last(), "not_content_rating").isEmpty())
+        app.back()
+        app.has("discover-card-2")
+        app.missing("discover-card-1")
+        for (prefix in listOf(TRENDING, TOP, POPULAR, FOR_ME)) {
+            assertTrue(params(app.network.requested(prefix).last(), "not_content_rating").isEmpty())
+        }
+    }
+
+    private fun openDiscover() {
+        app.network.answer(SEARCH, 200, page())
+        app.launch()
+        app.tap("tab-discover")
+    }
+
+    private fun signedInRecommendations(vararg ids: Int) {
+        app.signedIn()
+        app.network.answer(CHANGES, 200, changes("synced", false))
+        app.network.answer(
+            FOR_ME,
+            200,
+            """{"pagination":{"next":null},"results":[${ids.joinToString(",") { """{"id":$it}""" }}]}""",
+        )
+        app.network.answer(
+            BATCH,
+            200,
+            batch(*ids.reversed().map { series(it, "Recommendation $it") }.toTypedArray()),
+        )
+    }
+}
+
+private fun params(url: String, name: String) = url.toHttpUrl().queryParameterValues(name)
+
+private fun card(id: Int, title: String) =
+    """{"id":$id,"title":"$title","type":"manhwa","rating":84,"content_rating":"safe"}"""
+
+private fun page(vararg titles: String, next: Boolean = false) =
+    """{"pagination":{"next":${if (next) "\"$SEARCH?page=2\"" else "null"}},"data":[${titles.joinToString(",")}]}"""

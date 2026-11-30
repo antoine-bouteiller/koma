@@ -17,7 +17,7 @@ import app.koma.ui.SettingsRadioRow
 import app.koma.ui.SettingsSection
 import app.koma.ui.SettingsSwitchRow
 
-/** How often the library updates on its own, and what the device must offer first. */
+/** The library's update restrictions and content settings. */
 @Composable
 internal fun LibrarySettingsView(container: AppContainer) {
     val model = viewModel { AutoUpdateViewModel(container.autoUpdate) }
@@ -79,6 +79,24 @@ internal fun LibrarySettingsView(container: AppContainer) {
                         enabled = page.restrictionsEnabled,
                     )
                 },
+            )
+        )
+    }
+    val hideAdult by container.discover.hideAdult.collectAsStateWithLifecycle()
+    SettingsSection("Content", R.drawable.ic_filter_list) {
+        SettingsGroup(
+            listOf(
+                GroupRow { shape ->
+                    SettingsSwitchRow(
+                        title = "Hide adult titles",
+                        icon = R.drawable.ic_filter_list,
+                        shape = shape,
+                        tag = "discover-hide-adult",
+                        checked = hideAdult,
+                        onCheckedChange = container.discover::setHideAdult,
+                        subtitle = "Applies to Discover and search",
+                    )
+                }
             )
         )
     }

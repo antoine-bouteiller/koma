@@ -116,7 +116,7 @@ version 2, which has no `cache` table. A fresh store starts at version 3.
 
 ### [CT-25] Discover routes
 
-Kind: api · Anchor: null
+Kind: api · Anchor: `app/src/main/kotlin/app/koma/ui/KomaApp.kt#Route`
 
 Extends `Route` in `app/src/main/kotlin/app/koma/ui/KomaApp.kt`:
 
@@ -132,7 +132,7 @@ setting is read when a list loads, not carried in the route.
 
 ### [CT-26] Adult content setting
 
-Kind: config · Anchor: null
+Kind: config · Anchor: `app/src/main/kotlin/app/koma/data/DiscoverRepository.kt#hideAdult`, `app/src/main/kotlin/app/koma/settings/LibrarySettingsView.kt#LibrarySettingsView`
 
 | Setting | Key | Values | Default |
 | --- | --- | --- | --- |

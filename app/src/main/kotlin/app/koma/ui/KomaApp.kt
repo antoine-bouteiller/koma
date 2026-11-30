@@ -65,7 +65,12 @@ import app.koma.DownloadTarget
 import app.koma.R
 import app.koma.auth.SessionViewModel
 import app.koma.auth.SignInPrompt
+import app.koma.data.Kind
 import app.koma.data.MediaRef
+import app.koma.discover.DiscoverFeedPage
+import app.koma.discover.DiscoverSearchPage
+import app.koma.discover.DiscoverView
+import app.koma.discover.discoverTitle
 import app.koma.history.HistoryView
 import app.koma.library.LibraryView
 import app.koma.reader.ReaderView
@@ -125,8 +130,6 @@ enum class Tab(
         R.drawable.ic_auto_awesome,
         R.drawable.avd_auto_awesome,
         IconMotion.Fill,
-        "Nothing to discover yet",
-        "Trending, top-rated and popular titles show up here.",
     ),
     Settings(
         "settings",
@@ -147,6 +150,10 @@ internal sealed interface Route : NavKey {
 
     @Serializable data class Page(val page: SettingsPage) : Route
 
+    @Serializable data class Feed(val feed: app.koma.data.Feed, val kinds: Set<Kind>?) : Route
+
+    @Serializable data class Search(val query: String, val kinds: Set<Kind>?) : Route
+
     /**
      * [visit] tells apart two openings of a title. With equal keys, reopening a title as it closes
      * would revive the closing screen instead of opening a new one.
@@ -162,6 +169,8 @@ private fun Route.title(backend: String): String =
     when (this) {
         is Route.Root -> tab.title
         is Route.Page -> page.title(backend)
+        is Route.Feed -> feed.discoverTitle
+        is Route.Search -> query
         is Route.Title,
         is Route.Reader -> ""
     }
@@ -171,6 +180,8 @@ private val Route.tag: String
         when (this) {
             is Route.Root -> tab.route
             is Route.Page -> page.route
+            is Route.Feed -> "discover-feed"
+            is Route.Search -> "discover-search-results"
             is Route.Title -> "series"
             is Route.Reader -> "reader"
         }
@@ -292,7 +303,34 @@ internal fun KomaApp(container: AppContainer, opens: Flow<DownloadTarget>) {
                     onHeaderHeight = { headerHeight = with(density) { it.toDp() } },
                     actions = { UpdatePill(updateModel) },
                 ) {
+                    val openDiscoverTitle: (MediaRef) -> Unit = {
+                        stack += Route.Title(it, UUID.randomUUID().toString())
+                    }
                     when {
+                        route is Route.Feed ->
+                            DiscoverFeedPage(
+                                container,
+                                route.feed,
+                                route.kinds,
+                                contentPadding,
+                                openDiscoverTitle,
+                            )
+                        route is Route.Search ->
+                            DiscoverSearchPage(
+                                container,
+                                route.query,
+                                route.kinds,
+                                contentPadding,
+                                openDiscoverTitle,
+                            )
+                        root == Tab.Discover ->
+                            DiscoverView(
+                                container,
+                                contentPadding,
+                                onFeed = { feed, kinds -> stack += Route.Feed(feed, kinds) },
+                                onSearch = { query, kinds -> stack += Route.Search(query, kinds) },
+                                onTitle = openDiscoverTitle,
+                            )
                         route is Route.Title ->
                             TitleView(container, route.ref, contentPadding) {
                                 stack += Route.Reader(route.ref, it, UUID.randomUUID().toString())
