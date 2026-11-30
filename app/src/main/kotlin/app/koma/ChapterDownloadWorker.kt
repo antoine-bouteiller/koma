@@ -1,6 +1,8 @@
 package app.koma
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -15,8 +17,17 @@ private const val WORK = "chapter-downloads"
 class ChapterDownloadWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        (applicationContext as KomaApplication).container.runChapterDownloads()
-        return Result.success()
+        val container = (applicationContext as KomaApplication).container
+        return if (container.runChapterDownloads(connected = ::connected)) Result.success()
+        else Result.retry()
+    }
+
+    private fun connected(): Boolean {
+        val manager = applicationContext.getSystemService(ConnectivityManager::class.java)
+        val network = manager.activeNetwork ?: return false
+        return manager
+            .getNetworkCapabilities(network)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     }
 
     companion object {

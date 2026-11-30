@@ -140,14 +140,15 @@ class AppContainer(
 
     /** Runs the queue with an optional platform observer for the life of this worker. */
     internal suspend fun runChapterDownloads(
-        observe: (suspend (ChapterDownloadProgress?) -> Unit)? = null
-    ) =
+        connected: () -> Boolean = { true },
+        observe: (suspend (ChapterDownloadProgress?) -> Unit)? = null,
+    ): Boolean =
         withContext(work) {
             val reporting = observe?.let {
                 launch(start = CoroutineStart.UNDISPATCHED) { downloads.activeProgress.collect(it) }
             }
             try {
-                downloads.drain()
+                downloads.drain(connected)
             } finally {
                 if (reporting != null)
                     withContext(NonCancellable) {

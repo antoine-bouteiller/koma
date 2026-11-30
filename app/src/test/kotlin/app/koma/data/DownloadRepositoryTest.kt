@@ -6,6 +6,7 @@ import app.koma.testing.TestSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.atomic.AtomicInteger
@@ -222,6 +223,41 @@ class DownloadRepositoryTest {
                     listOf("https://source.test/A", "https://source.test/B"),
                     network.requests.map { it.url },
                 )
+            }
+        }
+
+    @Test
+    fun `a request that fails during network loss waits to restart without trying later chapters`() =
+        runBlocking {
+            val (a, b) = listOf("A", "B").map(::request)
+            var connected = true
+            val attempts = mutableListOf<String>()
+            val source = source { chapter ->
+                attempts += chapter.url
+                if (attempts.size == 1) {
+                    connected = false
+                    throw IOException("Network lost")
+                }
+                listOf(image(chapter.url))
+            }
+            answer("A", "a")
+            answer("B", "b")
+            withQueue(source) { queue, _, _ ->
+                queue.enqueue(listOf(a, b))
+                assertFalse(queue.drain { connected })
+                assertEquals(listOf("A"), attempts)
+                assertEquals(
+                    listOf(
+                        DownloadEntry(a, DownloadStatus.Waiting),
+                        DownloadEntry(b, DownloadStatus.Waiting),
+                    ),
+                    queue.entries().first(),
+                )
+
+                connected = true
+                assertTrue(queue.drain { connected })
+                assertEquals(listOf("A", "A", "B"), attempts)
+                assertTrue(queue.entries().first().all { it.status == DownloadStatus.Downloaded })
             }
         }
 

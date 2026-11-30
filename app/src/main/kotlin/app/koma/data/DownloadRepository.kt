@@ -221,12 +221,25 @@ class DownloadRepository(
         }
     }
 
-    internal suspend fun drain() = worker.withLock {
+    internal suspend fun drain(connected: () -> Boolean = { true }): Boolean = worker.withLock {
         prepare()
-        while (runNext()) currentCoroutineContext().ensureActive()
+        while (connected()) {
+            when (runNext(connected)) {
+                DrainStep.Empty -> return@withLock true
+                DrainStep.Interrupted -> return@withLock false
+                DrainStep.Continue -> currentCoroutineContext().ensureActive()
+            }
+        }
+        false
     }
 
-    private suspend fun runNext(): Boolean = supervisorScope {
+    private enum class DrainStep {
+        Empty,
+        Interrupted,
+        Continue,
+    }
+
+    private suspend fun runNext(connected: () -> Boolean): DrainStep = supervisorScope {
         val attempt = UUID.randomUUID().toString()
         val (row, transfer) =
             lifecycle.withLock {
@@ -235,7 +248,7 @@ class DownloadRepository(
                         downloadQueries.firstWaiting().executeAsOneOrNull()?.also {
                             downloadQueries.claim(attempt, it.id)
                         }
-                    } ?: return@supervisorScope false
+                    } ?: return@supervisorScope DrainStep.Empty
                 val report = ChapterDownloadProgress(attempt, next.request)
                 val transfer = async(start = CoroutineStart.LAZY) { fetch(report) }
                 activeJob = transfer
@@ -248,8 +261,9 @@ class DownloadRepository(
                 try {
                     transfer.await()
                 } catch (_: Exception) {
-                    // A WorkManager stop must restore the claim rather than mark it failed.
                     currentCoroutineContext().ensureActive()
+                    // The request can fail before WorkManager notices the lost network.
+                    if (!connected()) return@supervisorScope DrainStep.Interrupted
                     null
                 }
             lifecycle.withLock {
@@ -279,7 +293,7 @@ class DownloadRepository(
                 }
             }
         }
-        true
+        DrainStep.Continue
     }
 
     private suspend fun fetch(report: ChapterDownloadProgress): Int {
