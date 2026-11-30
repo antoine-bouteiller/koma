@@ -24,7 +24,7 @@ class StoreStartupTest {
     @get:Rule val app = AppHarness()
 
     @Test
-    fun `first launch creates koma db at version two and reads the full library`() {
+    fun `first launch creates koma db at version three and reads the full library`() {
         val database = app.database.resolveSibling("koma.db")
         app.signedIn()
         app.network.answer(CHANGES, 200, changes("c2", false, upsert(2, "reading")))
@@ -33,7 +33,7 @@ class StoreStartupTest {
         app.text("manga-2", "Vagabond")
         assertTrue(database.isFile)
         SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READONLY).use {
-            assertEquals(2, it.version)
+            assertEquals(3, it.version)
         }
         assertEquals(listOf("$CHANGES?limit=1000"), app.network.requested(CHANGES))
     }
@@ -56,8 +56,37 @@ class StoreStartupTest {
         }
         SQLiteDatabase.openDatabase(app.database.path, null, SQLiteDatabase.OPEN_READONLY).use { db
             ->
-            assertEquals(2, db.version)
+            assertEquals(3, db.version)
             db.rawQuery("SELECT count(*) FROM download", null).use { rows ->
+                assertTrue(rows.moveToFirst())
+                assertEquals(0, rows.getInt(0))
+            }
+        }
+    }
+
+    @Test
+    fun `opening a version two database adds the feed cache and keeps its data`() {
+        SQLiteDatabase.openOrCreateDatabase(app.database, null).use { db ->
+            db.execSQL("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.execSQL("INSERT INTO meta VALUES ('library-cursor', 'before-upgrade')")
+            db.execSQL(
+                "CREATE TABLE download_settings (id INTEGER PRIMARY KEY CHECK (id = 1)," +
+                    " auto_delete_on_read INTEGER NOT NULL, auto_download_new INTEGER NOT NULL," +
+                    " auto_download_next INTEGER)"
+            )
+            db.execSQL("INSERT INTO download_settings VALUES (1, 1, 0, 3)")
+            db.version = 2
+        }
+        val driver = openKomaDriver(RuntimeEnvironment.getApplication(), app.database.parentFile!!)
+        driver.use {
+            val db = KomaDatabase(driver)
+            assertEquals("before-upgrade", db.metaQueries.value("library-cursor").executeAsOne())
+            assertEquals(3L, db.downloadQueries.settings().executeAsOne().auto_download_next)
+        }
+        SQLiteDatabase.openDatabase(app.database.path, null, SQLiteDatabase.OPEN_READONLY).use { db
+            ->
+            assertEquals(3, db.version)
+            db.rawQuery("SELECT count(*) FROM cache", null).use { rows ->
                 assertTrue(rows.moveToFirst())
                 assertEquals(0, rows.getInt(0))
             }

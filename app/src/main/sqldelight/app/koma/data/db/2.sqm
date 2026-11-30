@@ -1,0 +1,2 @@
+-- Public data: kept across sign-outs.
+CREATE TABLE cache (key TEXT PRIMARY KEY, json TEXT NOT NULL, fetched_at INTEGER NOT NULL);

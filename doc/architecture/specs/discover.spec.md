@@ -104,7 +104,7 @@ pending replies.
 
 ### [CT-15.1] Feed cache
 
-Kind: schema · Anchor: null
+Kind: schema · Anchor: `app/src/main/sqldelight/app/koma/data/db/Cache.sq`, `app/src/main/sqldelight/app/koma/data/db/2.sqm`
 
 ```sql
 create table cache (key text primary key, json text not null, fetched_at integer not null);

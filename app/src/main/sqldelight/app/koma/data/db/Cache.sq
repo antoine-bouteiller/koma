@@ -1,0 +1,9 @@
+-- Public feed pages for offline use. Never holds search or For Me.
+CREATE TABLE cache (key TEXT PRIMARY KEY, json TEXT NOT NULL, fetched_at INTEGER NOT NULL);
+
+page:
+SELECT json, fetched_at FROM cache WHERE key = ?;
+
+-- Not an upsert: Android 8 to 10 ship SQLite older than 3.24, which has none.
+put:
+INSERT OR REPLACE INTO cache (key, json, fetched_at) VALUES (?, ?, ?);

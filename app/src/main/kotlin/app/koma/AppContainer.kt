@@ -9,6 +9,7 @@ import app.koma.data.AutoUpdate
 import app.koma.data.AutoUpdatePreferences
 import app.koma.data.Backend
 import app.koma.data.ChapterDownloadProgress
+import app.koma.data.DiscoverRepository
 import app.koma.data.DownloadRepository
 import app.koma.data.HistoryRepository
 import app.koma.data.KomaDatabase
@@ -123,6 +124,7 @@ class AppContainer(
     val library =
         LibraryRepository(store, backend, media, clock, work, zone, history::syncNewer, ::queued)
     val account = AccountRepository(store, backend)
+    internal val discover = DiscoverRepository(store, backend, preferences, clock, work)
     val downloads =
         DownloadRepository(
             store,

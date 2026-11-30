@@ -4,6 +4,9 @@ import app.cash.sqldelight.Query
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
@@ -15,9 +18,13 @@ class Store(private val db: KomaDatabase, private val context: CoroutineContext)
     private val writer = Mutex()
 
     /** Bumped at sign-out, so a sync still in flight drops what it fetched for the old session. */
-    @Volatile
-    var generation = 0
-        private set
+    private val generationFlow = MutableStateFlow(0)
+
+    val generation: Int
+        get() = generationFlow.value
+
+    /** [generation] as it changes, for a screen that must start over at sign-out. */
+    val generations: StateFlow<Int> = generationFlow.asStateFlow()
 
     /** Runs [work] in a transaction, one writer at a time. */
     suspend fun <T> write(work: KomaDatabase.() -> T): T = writer.withLock {
@@ -37,7 +44,7 @@ class Store(private val db: KomaDatabase, private val context: CoroutineContext)
 
     /** Forgets the signed-in person's data and invalidates in-flight writes. */
     suspend fun clearUserData() = write {
-        generation++
+        generationFlow.value++
         libraryEntryQueries.clear()
         historyRowQueries.clear()
         chapterQueries.clearUpdates()
