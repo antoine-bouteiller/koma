@@ -4,6 +4,8 @@ import app.koma.data.Backend
 import app.koma.data.BackendId
 import app.koma.data.CursorPage
 import app.koma.data.ExpiredCursorException
+import app.koma.data.Feed
+import app.koma.data.Filters
 import app.koma.data.Kind
 import app.koma.data.ListChange
 import app.koma.data.ListEntry
@@ -11,6 +13,7 @@ import app.koma.data.ListStatus
 import app.koma.data.Media
 import app.koma.data.MediaDetails
 import app.koma.data.MediaRef
+import app.koma.data.Paged
 import app.koma.data.Publication
 import app.koma.data.ReadEvent
 import app.koma.data.Session
@@ -46,6 +49,12 @@ class FakeBackend(override val name: String = "Shelfie", signedIn: Boolean = tru
     var refuseCursors = false
     /** [media] fails, as when the backend is unreachable. */
     var failMedia = false
+    /** What [discover] answers; null is no such feed. */
+    var onDiscover: suspend (Feed, Filters, Int) -> Paged<Media>? = { _, _, _ -> null }
+    /** What [search] answers. */
+    var onSearch: suspend (String, Filters, Int) -> Paged<Media> = { _, _, _ ->
+        Paged(emptyList(), false)
+    }
 
     /** Makes [member] wait until the answer completes. */
     fun hold(member: String): CompletableDeferred<Unit> =
@@ -181,5 +190,17 @@ class FakeBackend(override val name: String = "Shelfie", signedIn: Boolean = tru
         calls += "details(${ref.id})"
         waitFor("details")
         return known[ref] ?: throw IOException("${ref.id} is unknown.")
+    }
+
+    override suspend fun search(query: String, filters: Filters, page: Int): Paged<Media> {
+        calls += "search($query, ${filters.kinds}, adult=${filters.adult}, $page)"
+        waitFor("search")
+        return onSearch(query, filters, page)
+    }
+
+    override suspend fun discover(feed: Feed, filters: Filters, page: Int): Paged<Media>? {
+        calls += "discover($feed, ${filters.kinds}, adult=${filters.adult}, $page)"
+        waitFor("discover")
+        return onDiscover(feed, filters, page)
     }
 }

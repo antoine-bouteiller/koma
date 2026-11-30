@@ -1,6 +1,6 @@
 ---
 title: Koma Discover
-status: accepted
+status: implementing
 author: Antoine Bouteiller
 date: 2026-11-30
 module:
@@ -70,7 +70,7 @@ cross-site rating on every card. Today the tab shows an empty state.
 
 ### [CT-11.2] Backend members
 
-Kind: api · Anchor: null
+Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/Backend.kt#discover`
 
 Extends `doc/architecture/specs/backend/backend.spec.md` `[CT-1.6]`:
 

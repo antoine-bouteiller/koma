@@ -6,6 +6,8 @@ import app.koma.data.Backend
 import app.koma.data.BackendId
 import app.koma.data.CursorPage
 import app.koma.data.ExpiredCursorException
+import app.koma.data.Feed
+import app.koma.data.Filters
 import app.koma.data.HttpException
 import app.koma.data.Kind
 import app.koma.data.ListChange
@@ -14,12 +16,14 @@ import app.koma.data.ListStatus
 import app.koma.data.Media
 import app.koma.data.MediaDetails
 import app.koma.data.MediaRef
+import app.koma.data.Paged
 import app.koma.data.Publication
 import app.koma.data.ReadEvent
 import app.koma.data.ReadingDirection
 import app.koma.data.Session
 import app.koma.data.SignInResult
 import app.koma.data.Tag
+import app.koma.data.call
 import app.koma.data.getText
 import app.koma.data.json
 import java.io.IOException
@@ -29,17 +33,21 @@ import java.time.DateTimeException
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 
 private const val API = "https://api.mangabaka.org"
 private const val BATCH_SIZE = 50
+private const val PAGE_SIZE = 20
 
 @Serializable
 private class Title(
@@ -61,6 +69,41 @@ private class SeriesReply(
     val cover: Cover = Cover(),
     val rating: Double? = null,
     @SerialName("content_rating") val contentRating: String? = null,
+)
+
+@Serializable private class CoverSize(val x1: String? = null)
+
+@Serializable private class RawCover(val url: String? = null)
+
+@Serializable
+private class SearchCover(
+    val x350: CoverSize? = null,
+    val x250: CoverSize? = null,
+    val raw: RawCover? = null,
+)
+
+@Serializable
+private class SearchSeries(
+    val id: Long,
+    val type: String = "",
+    val title: String? = null,
+    val titles: List<Title>? = null,
+    val cover: SearchCover = SearchCover(),
+    val rating: Double? = null,
+    @SerialName("content_rating") val contentRating: String? = null,
+)
+
+@Serializable private class Next(val next: String? = null)
+
+@Serializable private class SearchReply(val data: List<SearchSeries>, val pagination: Next)
+
+@Serializable private class Recommended(val id: Long)
+
+@Serializable
+private class RecommendationsReply(
+    val results: List<Recommended>,
+    val pagination: Next,
+    @SerialName("cold_start") val coldStart: Boolean = false,
 )
 
 @Serializable private class Batch(val data: List<SeriesReply>)
@@ -212,7 +255,7 @@ class MangaBakaBackend(
     private val http: OkHttpClient,
     secrets: SecretStore,
     browser: AuthBrowser,
-    clock: Clock,
+    private val clock: Clock,
 ) : Backend {
     private val auth = MangaBakaAuth(http, secrets, browser, clock)
     private val originalLanguages = ConcurrentHashMap<Long, String>()
@@ -472,6 +515,84 @@ class MangaBakaBackend(
             }
         }
         result
+    }
+
+    override suspend fun search(query: String, filters: Filters, page: Int): Paged<Media> =
+        publicPage(filters, page) { addQueryParameter("q", query) }
+
+    override suspend fun discover(feed: Feed, filters: Filters, page: Int): Paged<Media>? =
+        when (feed) {
+            Feed.Trending ->
+                publicPage(filters, page) { addQueryParameter("sort_by", "trending_7d") }
+            Feed.Top -> publicPage(filters, page) { addQueryParameter("sort_by", "score_desc") }
+            Feed.Popular ->
+                publicPage(filters, page) { addQueryParameter("sort_by", "popularity_desc") }
+            Feed.ForMe -> forMe(filters, page)
+        }
+
+    private fun HttpUrl.Builder.paged(filters: Filters, page: Int): HttpUrl.Builder = apply {
+        addQueryParameter("page", page.toString())
+        addQueryParameter("limit", PAGE_SIZE.toString())
+        addQueryParameter("type_not", "novel")
+        filters.kinds?.forEach { addQueryParameter("type", it.name.lowercase()) }
+        if (!filters.adult) {
+            addQueryParameter("not_content_rating", "erotica")
+            addQueryParameter("not_content_rating", "pornographic")
+        }
+    }
+
+    /** Unauthenticated, so MangaBaka's CDN can answer. */
+    private suspend fun publicPage(
+        filters: Filters,
+        page: Int,
+        start: HttpUrl.Builder.() -> Unit,
+    ): Paged<Media> = readable {
+        val url =
+            "$API/v1/series/search"
+                .toHttpUrl()
+                .newBuilder()
+                .apply(start)
+                .paged(filters, page)
+                .build()
+        val reply = json.decodeFromString(SearchReply.serializer(), limited(url.toString()))
+        Paged(
+            reply.data.map {
+                Media(
+                    ref = ref(it.id),
+                    title = titleOf(it.titles).ifEmpty { it.title.orEmpty() },
+                    cover = it.cover.x350?.x1 ?: it.cover.x250?.x1 ?: it.cover.raw?.url ?: "",
+                    kind = kindOf(it.type),
+                    score = it.rating?.let(::outOfFive),
+                    adult = adult(it.contentRating),
+                    longStrip = false,
+                )
+            },
+            reply.pagination.next != null,
+        )
+    }
+
+    /** A public GET that waits out one 429 that names its `Retry-After`. */
+    private suspend fun limited(url: String): String {
+        val request = Request.Builder().url(url).build()
+        var retried = false
+        while (true) {
+            val (status, body, wait) =
+                http.call(request) { Triple(it.code, it.body.string(), it.header("Retry-After")) }
+            if (status in 200..299) return body
+            val delayMillis = retryAfterMillis(wait, clock)
+            if (status != 429 || retried || delayMillis == null) throw HttpException(status)
+            retried = true
+            delay(delayMillis)
+        }
+    }
+
+    private suspend fun forMe(filters: Filters, page: Int): Paged<Media> = readable {
+        val url = "$API/v1/my/series/recommendations".toHttpUrl().newBuilder().paged(filters, page)
+        val reply =
+            auth.get(url.build().toString(), RecommendationsReply.serializer(), retryLimited = true)
+        if (reply.coldStart) return@readable Paged(emptyList(), false)
+        val found = media(reply.results.map { ref(it.id) }).associateBy { it.ref }
+        Paged(reply.results.mapNotNull { found[ref(it.id)] }, reply.pagination.next != null)
     }
 
     private fun ref(seriesId: Long) = MediaRef(id, seriesId.toString())

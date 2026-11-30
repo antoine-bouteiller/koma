@@ -90,7 +90,7 @@ accepted (`doc/architecture/specs/app.spec.md` `[C-2]`).
 
 ### [CT-18] MangaBaka For Me
 
-Kind: api · Anchor: null
+Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/mangabaka/MangaBakaBackend.kt#discover`
 
 | Backend | MangaBaka |
 | --- | --- |

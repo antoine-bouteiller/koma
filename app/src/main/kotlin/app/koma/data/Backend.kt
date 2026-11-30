@@ -117,6 +117,20 @@ class RejectedWriteException(message: String) : IOException(message)
 
 class ExpiredCursorException : IOException("Cursor refused.")
 
+@Serializable
+enum class Feed {
+    Trending,
+    Top,
+    Popular,
+    ForMe,
+}
+
+/** [kinds] null means every kind. [adult] false hides adult titles. */
+data class Filters(val kinds: Set<Kind>? = null, val adult: Boolean = true)
+
+/** One page of a list; [hasNext] says whether the next page exists. */
+@Serializable data class Paged<T>(val items: List<T>, val hasNext: Boolean)
+
 /**
  * The service that holds the account, the library and the reading history. Every member throws an
  * [IOException] for any failure, an unreadable reply included.
@@ -175,6 +189,12 @@ interface Backend {
     suspend fun replacements(refs: List<MediaRef>): Map<MediaRef, MediaRef>
 
     suspend fun details(ref: MediaRef): MediaDetails
+
+    /** [page] starts at 1. */
+    suspend fun search(query: String, filters: Filters, page: Int): Paged<Media>
+
+    /** Null when the backend has no such [feed]. [page] starts at 1. */
+    suspend fun discover(feed: Feed, filters: Filters, page: Int): Paged<Media>? = null
 
     /** Null when the backend does not know. */
     suspend fun readingDirection(ref: MediaRef): ReadingDirection? = null

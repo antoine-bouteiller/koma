@@ -12,6 +12,10 @@ import app.koma.data.getText
 import app.koma.data.json
 import java.io.IOException
 import java.time.Clock
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +41,19 @@ private const val REDIRECT = "koma://auth"
 private const val KEY = "mangabaka.session"
 private const val SESSION_ENDED = "Your MangaBaka session ended. Sign in again."
 private val JSON = "application/json".toMediaType()
+
+internal fun retryAfterMillis(header: String?, clock: Clock): Long? {
+    val value = header?.trim() ?: return null
+    value.toLongOrNull()?.let {
+        return it.takeIf { it in 0..Long.MAX_VALUE / 1000 }?.times(1000)
+    }
+    return try {
+        val retryAt = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
+        (retryAt.toEpochMilli() - clock.millis()).coerceAtLeast(0)
+    } catch (_: DateTimeParseException) {
+        null
+    }
+}
 
 @Serializable
 private data class Tokens(
@@ -172,8 +189,13 @@ class MangaBakaAuth(
     }
 
     /** A GET with the access token, refreshed when it has expired or the API refuses it. */
-    suspend fun <T> get(url: String, body: DeserializationStrategy<T>): T =
-        json.decodeFromString(body, authorized(Request.Builder().url(url)))
+    suspend fun <T> get(url: String, body: DeserializationStrategy<T>): T = get(url, body, false)
+
+    internal suspend fun <T> get(
+        url: String,
+        body: DeserializationStrategy<T>,
+        retryLimited: Boolean,
+    ): T = json.decodeFromString(body, authorized(Request.Builder().url(url), retryLimited))
 
     /** A write with [body] as JSON, refreshed as for [get]. A reply that is not 2xx throws. */
     suspend fun send(method: String, url: String, body: String) {
@@ -192,6 +214,7 @@ class MangaBakaAuth(
 
     private suspend fun authorized(
         request: Request.Builder,
+        retryLimited: Boolean = false,
         failure: (Int) -> IOException = ::HttpException,
     ): String {
         val (initial, session) =
@@ -205,13 +228,21 @@ class MangaBakaAuth(
             tokens = refresh(tokens, session)
             reply = request(request, tokens)
         }
+        if (reply.first == 429 && retryLimited) {
+            val wait = retryAfterMillis(reply.third, clock)
+            if (wait != null) {
+                delay(wait)
+                val current = synchronized(lock) { tokensFor(session) }
+                reply = request(request, current)
+            }
+        }
         if (reply.first !in 200..299) throw failure(reply.first)
         return reply.second
     }
 
-    private fun request(request: Request.Builder, tokens: Tokens): Pair<Int, String> =
+    private fun request(request: Request.Builder, tokens: Tokens): Triple<Int, String, String?> =
         http.call(request.header("Authorization", "Bearer ${tokens.accessToken}").build()) {
-            it.code to it.body.string()
+            Triple(it.code, it.body.string(), it.header("Retry-After"))
         }
 
     private suspend fun refresh(seen: Tokens, session: Int): Tokens = refreshing.withLock {
