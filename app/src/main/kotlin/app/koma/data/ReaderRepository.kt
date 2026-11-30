@@ -3,8 +3,11 @@ package app.koma.data
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
+import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.time.Clock
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 
@@ -16,27 +19,74 @@ enum class ReadingMode {
 
 /** One opening of a title in the reader; its private writes stop at sign-out. */
 @ConsistentCopyVisibility
-data class ReaderSession internal constructor(val ref: MediaRef, internal val generation: Int)
+data class ReaderSession internal constructor(val ref: MediaRef, internal val generation: Int) :
+    Closeable {
+    private val leases = mutableListOf<Closeable>()
+    private var closed = false
+
+    @Synchronized
+    internal fun hold(lease: Closeable) {
+        if (closed) {
+            lease.close()
+            throw CancellationException("Reader closed.")
+        }
+        leases += lease
+    }
+
+    @Synchronized
+    override fun close() {
+        closed = true
+        leases.forEach { it.close() }
+        leases.clear()
+    }
+}
 
 data class ReaderChapter(
     val source: HttpSource,
     val chapter: SChapter,
     val shownChapters: List<SChapter>,
-)
+    val binding: Binding? = null,
+) {
+    val downloadKey: DownloadKey?
+        get() = binding?.let { DownloadKey(it, chapter.url) }
+}
+
+/** A chapter's loaded pages. Close standalone lists when their files are no longer needed. */
+class ReaderPages
+internal constructor(
+    private val pages: List<ReaderPage>,
+    private val lease: Closeable? = null,
+) : AbstractList<ReaderPage>(), Closeable {
+    override val size: Int
+        get() = pages.size
+
+    override fun get(index: Int): ReaderPage = pages[index]
+
+    override fun close() {
+        lease?.close()
+    }
+}
 
 /** A chapter's url on its source, and the page, from 0, the user left it at. */
 data class SavedPage(val chapterUrl: String, val page: Int)
 
-class ReaderPage(val source: HttpSource, val chapterUrl: String, val index: Int, val page: Page) {
+class ReaderPage(
+    val source: HttpSource,
+    val chapterUrl: String,
+    val index: Int,
+    val page: Page,
+    val localFile: File? = null,
+) {
     val cacheKey =
-        "source:${source.id}:" +
-            when {
-                page.imageUrl != null -> "image:${page.imageUrl}"
-                page.url.isNotEmpty() -> "page:${page.url}"
-                else -> "chapter:$chapterUrl:index:$index"
-            }
+        localFile?.let { "download:${it.absolutePath}" }
+            ?: "source:${source.id}:" +
+                when {
+                    page.imageUrl != null -> "image:${page.imageUrl}"
+                    page.url.isNotEmpty() -> "page:${page.url}"
+                    else -> "chapter:$chapterUrl:index:$index"
+                }
 
-    override fun toString(): String = page.imageUrl ?: page.url
+    override fun toString(): String = localFile?.path ?: page.imageUrl ?: page.url
 }
 
 /**
@@ -50,6 +100,7 @@ class ReaderRepository(
     private val clock: Clock,
     private val library: LibraryRepository,
     private val sources: SourceRepository,
+    private val downloads: DownloadRepository? = null,
 ) {
     suspend fun open(ref: MediaRef, chapterUrl: String): ReaderChapter {
         val binding = sources.binding(ref).first() ?: throw IOException("No bound source.")
@@ -62,13 +113,27 @@ class ReaderRepository(
             }
         val chapter =
             shown.firstOrNull { it.url == chapterUrl } ?: throw IOException("Chapter unavailable.")
-        return ReaderChapter(source, chapter, shown)
+        return ReaderChapter(source, chapter, shown, binding)
     }
 
-    suspend fun pages(chapter: ReaderChapter): List<ReaderPage> =
-        chapter.source.getPageList(chapter.chapter).mapIndexed { index, page ->
-            ReaderPage(chapter.source, chapter.chapter.url, index, page)
+    /** With a session, local pages are held until that reader closes. */
+    suspend fun pages(chapter: ReaderChapter, session: ReaderSession? = null): ReaderPages {
+        val local = chapter.downloadKey?.let { downloads?.localPages(it) }
+        if (local != null) {
+            session?.hold(local)
+            return ReaderPages(
+                local.pages.mapIndexed { index, file ->
+                    ReaderPage(chapter.source, chapter.chapter.url, index, Page(index), file)
+                },
+                local.takeIf { session == null },
+            )
         }
+        return ReaderPages(
+            chapter.source.getPageList(chapter.chapter).mapIndexed { index, page ->
+                ReaderPage(chapter.source, chapter.chapter.url, index, page)
+            }
+        )
+    }
 
     fun begin(ref: MediaRef): ReaderSession = ReaderSession(ref, store.generation)
 
@@ -144,8 +209,8 @@ class ReaderRepository(
     private fun KomaDatabase.isNext(target: MediaRef, chapter: ReaderChapter): Boolean =
         nextChapter(chapter.shownChapters, storedProgress(target))?.url == chapter.chapter.url
 
-    /** The saved mode, else the backend's layout and direction. */
-    suspend fun mode(ref: MediaRef): ReadingMode {
+    /** The saved mode, else the backend's layout and direction. Use only stored data offline. */
+    suspend fun mode(ref: MediaRef, offline: Boolean = false): ReadingMode {
         val chosen = store.read {
             val target = canonical(ref)
             readerQueries.mode(target.backend.name, target.id).executeAsOneOrNull()
@@ -155,12 +220,13 @@ class ReaderRepository(
             ?.let {
                 return it
             }
-        val details = media.loadDetails(ref)
-        if (details.media.longStrip) return ReadingMode.LongStrip
+        val title =
+            if (offline) media.details(ref).first()?.media ?: media.media(ref).first()
+            else media.loadDetails(ref).media
+        if (title?.longStrip == true) return ReadingMode.LongStrip
         val direction =
-            direction(details.media.ref)
-                ?: if (details.media.kind == Kind.Manga) ReadingDirection.Rtl
-                else ReadingDirection.Ltr
+            direction(title?.ref ?: ref, offline)
+                ?: if (title?.kind == Kind.Manga) ReadingDirection.Rtl else ReadingDirection.Ltr
         return if (direction == ReadingDirection.Rtl) ReadingMode.PagedRtl else ReadingMode.PagedLtr
     }
 
@@ -172,9 +238,10 @@ class ReaderRepository(
         }
     }
 
-    private suspend fun direction(ref: MediaRef): ReadingDirection? {
+    private suspend fun direction(ref: MediaRef, offline: Boolean): ReadingDirection? {
         val stored = store.read {
-            mediaQueries.direction(ref.backend.name, ref.id).executeAsOneOrNull()?.direction
+            val target = canonical(ref)
+            mediaQueries.direction(target.backend.name, target.id).executeAsOneOrNull()?.direction
         }
         if (stored != null) {
             if (stored == "Unknown") return null
@@ -184,6 +251,7 @@ class ReaderRepository(
                     return it
                 }
         }
+        if (offline) return null
         val answer =
             try {
                 backend.readingDirection(ref)

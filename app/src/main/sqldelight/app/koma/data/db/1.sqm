@@ -1,0 +1,17 @@
+-- Device-owned data. No foreign keys to the current listing or binding.
+CREATE TABLE download (
+  id INTEGER PRIMARY KEY,
+  source INTEGER NOT NULL, manga_url TEXT NOT NULL, chapter_url TEXT NOT NULL,
+  title TEXT NOT NULL, chapter_name TEXT NOT NULL, chapter_number REAL,
+  scanlator TEXT, uploaded INTEGER NOT NULL,
+  position INTEGER NOT NULL, status TEXT NOT NULL, attempt TEXT, page_count INTEGER,
+  UNIQUE (source, manga_url, chapter_url)
+);
+CREATE INDEX download_order ON download (status, position);
+
+CREATE TABLE download_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  auto_delete_on_read INTEGER NOT NULL CHECK (auto_delete_on_read IN (0, 1)),
+  auto_download_new INTEGER NOT NULL CHECK (auto_download_new IN (0, 1)),
+  auto_download_next INTEGER CHECK (auto_download_next > 0)
+);

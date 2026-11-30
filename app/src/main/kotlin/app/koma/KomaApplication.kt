@@ -22,9 +22,18 @@ import coil3.serviceLoaderEnabled
 import java.io.File
 import java.time.Clock
 import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class KomaApplication : Application() {
     val browser = CustomTabBrowser()
+
+    override fun onCreate() {
+        super.onCreate()
+        val downloads = container.downloads
+        CoroutineScope(Dispatchers.IO).launch { downloads.reconcileOnLaunch() }
+    }
 
     val container: AppContainer by lazy {
         val http = httpClient()
@@ -63,6 +72,7 @@ class KomaApplication : Application() {
             startLibraryUpdate = { LibraryUpdateWorker.start(this) },
             scheduleLibraryUpdate = { LibraryUpdateWorker.schedule(this, it) },
             scheduleOutbox = { OutboxWorker.schedule(this) },
+            scheduleChapterDownloads = { ChapterDownloadWorker.schedule(this) },
         )
     }
 }

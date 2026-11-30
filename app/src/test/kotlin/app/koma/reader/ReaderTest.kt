@@ -22,10 +22,13 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import app.koma.KomaApplication
 import app.koma.data.Backend
 import app.koma.data.BackendId
+import app.koma.data.DownloadRequest
 import app.koma.data.ListStatus
 import app.koma.data.MediaRef
+import app.koma.data.ReaderPage
 import app.koma.data.httpClient
 import app.koma.data.mangabaka.MangaBakaBackend
 import app.koma.source.sources
@@ -36,6 +39,7 @@ import app.koma.testing.COLLECTIONS
 import app.koma.testing.EVENTS
 import app.koma.testing.FakeBackend
 import app.koma.testing.LIBRARY
+import app.koma.testing.PROFILE
 import app.koma.testing.SERIES
 import app.koma.testing.batch
 import app.koma.testing.changes
@@ -49,15 +53,20 @@ import app.koma.testing.series
 import app.koma.testing.tag
 import app.koma.testing.upsert
 import coil3.asImage
+import coil3.decode.BitmapFactoryDecoder
 import coil3.decode.DataSource
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.request.allowHardware
 import coil3.request.maxBitmapSize
 import coil3.size.Dimension
 import coil3.size.Size
 import coil3.size.pxOrElse
+import coil3.toBitmap
+import java.io.ByteArrayOutputStream
 import java.time.Clock
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
@@ -69,6 +78,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 
 private const val SEARCH = "https://atsu.moe/collections/manga/documents/search"
 private const val SOURCE_CHAPTERS = "https://atsu.moe/api/manga/allChapters?mangaId=m"
@@ -261,6 +271,124 @@ class ReaderTest {
         app.has("reader-controls")
         app.tap("reader-mode-menu")
         app.tap("reader-mode-$mode")
+    }
+
+    @Test
+    fun `opens a stored title after restart and reads into the next download without the source`() {
+        fixture("two" to 2f, "one" to 1f, progress = 0.0)
+        pages("one", 2)
+        pages("two", 2)
+        val red = 0xffdd0000.toInt()
+        val green = 0xff00dd00.toInt()
+        val blue = 0xff0000dd.toInt()
+        val yellow = 0xffdddd00.toInt()
+        val expected =
+            mapOf("m/one:0" to red, "m/one:1" to green, "m/two:0" to blue, "m/two:1" to yellow)
+        expected.forEach { (page, color) ->
+            val chapter = page.substringAfter('/').substringBefore(':')
+            val index = page.substringAfter(':').toInt() + 1
+            val png =
+                ByteArrayOutputStream().also { output ->
+                    Bitmap.createBitmap(8, 12, Bitmap.Config.ARGB_8888)
+                        .apply { eraseColor(color) }
+                        .compress(Bitmap.CompressFormat.PNG, 100, output)
+                }
+            app.network.answer("$IMAGE$chapter-$index.png", 200, png.toByteArray(), "image/png")
+        }
+        app.launch()
+        app.tap("manga-1")
+        val requests = app.work {
+            val binding = app.container.sources.binding(ref).first()!!
+            app.container.sources
+                .chapters(binding)!!
+                .reversed()
+                .map { DownloadRequest(binding, it) }
+                .also {
+                    app.container.downloads.enqueue(it)
+                    app.container.runChapterDownloads()
+                }
+        }
+        app.back()
+        val sourceRequests =
+            app.network.requests.count {
+                it.url.startsWith("https://atsu.moe/") || it.url.startsWith(IMAGE)
+            }
+        offline()
+        app.network.fail(CHANGES)
+        app.network.fail(PROFILE)
+        app.network.fail("$SERIES/1?schema=full")
+        app.network.fail("$COLLECTIONS/1/collections")
+        app.network.fail(SOURCE_CHAPTERS)
+        app.network.fail("${SOURCE_PAGES}one")
+        app.network.fail("${SOURCE_PAGES}two")
+        listOf("one-1", "one-2", "two-1", "two-2").forEach { app.network.fail("$IMAGE$it.png") }
+        val rendered = ConcurrentHashMap<String, Int>()
+        val covers = app.image
+        val loader =
+            (RuntimeEnvironment.getApplication() as KomaApplication)
+                .container
+                .images
+                .newBuilder()
+                .diskCache(null)
+                .memoryCache(null)
+                // Robolectric's native ImageDecoder crashes when it opens a file descriptor.
+                .components {
+                    add(SourcePageKeyer())
+                    add(SourcePageFetcher.Factory())
+                    add(BitmapFactoryDecoder.Factory())
+                }
+                .build()
+        try {
+            app.image = { request ->
+                val page = request.data as? ReaderPage
+                if (page == null) covers(request)
+                else
+                    loader.execute(request.newBuilder().allowHardware(false).build()).also { image
+                        ->
+                        if (image is SuccessResult) {
+                            assertEquals(DataSource.DISK, image.dataSource)
+                            rendered["${page.chapterUrl}:${page.index}"] =
+                                image.image.toBitmap().getPixel(0, 0)
+                        }
+                    }
+            }
+            fun checkPage(chapter: String, index: Int) {
+                val key = "m/$chapter:$index"
+                current(index + 1, 2)
+                app.compose.waitUntil("decoded pixels for $key", 5_000) { key in rendered.keys }
+                assertEquals(expected[key], rendered[key])
+            }
+            app.reload()
+            app.tap("manga-1")
+            enter("one")
+            checkPage("one", 0)
+            next()
+            checkPage("one", 1)
+            next()
+            checkPage("two", 0)
+            next()
+            checkPage("two", 1)
+            app.node("reader-pages").performTouchInput { click(center) }
+            app.node("reader-controls").assert(hasAnyDescendant(hasText("Chapter 2.0")))
+            assertEquals(
+                sourceRequests,
+                app.network.requests.count {
+                    it.url.startsWith("https://atsu.moe/") || it.url.startsWith(IMAGE)
+                },
+            )
+
+            val file = app.work {
+                val reader = app.container.reader
+                reader.pages(reader.open(ref, "m/two")).use { it.first().localFile!! }
+            }
+            app.work { app.container.downloads.remove(requests.last().key) }
+            assertTrue("The open reader still owns its pages", file.exists())
+            assertNull(app.work { app.container.downloads.localPages(requests.last().key) })
+            app.back()
+            assertFalse("Leaving the reader releases removed files", file.exists())
+        } finally {
+            loader.shutdown()
+        }
     }
 
     @Test

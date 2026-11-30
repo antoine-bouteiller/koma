@@ -184,6 +184,7 @@ class AppHarness : TestRule {
                 scheduleLibraryUpdate = scheduled::add,
                 scheduleOutbox = { outboxScheduled.incrementAndGet() },
                 work = Dispatchers.Main,
+                downloadDirectory = folder.root.resolve("downloads"),
             )
         return built
     }

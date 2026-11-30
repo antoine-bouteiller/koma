@@ -1,0 +1,66 @@
+-- Device-owned data. No foreign keys to the current listing or binding.
+CREATE TABLE download (
+  id INTEGER PRIMARY KEY,
+  source INTEGER NOT NULL, manga_url TEXT NOT NULL, chapter_url TEXT NOT NULL,
+  title TEXT NOT NULL, chapter_name TEXT NOT NULL, chapter_number REAL,
+  scanlator TEXT, uploaded INTEGER NOT NULL,
+  position INTEGER NOT NULL, status TEXT NOT NULL, attempt TEXT, page_count INTEGER,
+  UNIQUE (source, manga_url, chapter_url)
+);
+CREATE INDEX download_order ON download (status, position);
+
+CREATE TABLE download_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  auto_delete_on_read INTEGER NOT NULL CHECK (auto_delete_on_read IN (0, 1)),
+  auto_download_new INTEGER NOT NULL CHECK (auto_download_new IN (0, 1)),
+  auto_download_next INTEGER CHECK (auto_download_next > 0)
+);
+
+-- No row means both switches off and no read-ahead count.
+settings:
+SELECT auto_delete_on_read, auto_download_new, auto_download_next FROM download_settings WHERE id = 1;
+
+putSettings:
+INSERT OR REPLACE INTO download_settings (id, auto_delete_on_read, auto_download_new, auto_download_next)
+VALUES (1, ?, ?, ?);
+
+allEntries:
+SELECT * FROM download ORDER BY position;
+
+entry:
+SELECT * FROM download WHERE source = ? AND manga_url = ? AND chapter_url = ?;
+
+append:
+INSERT INTO download (source, manga_url, chapter_url, title, chapter_name, chapter_number, scanlator, uploaded, position, status)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT coalesce(max(position), 0) + 1 FROM download), 'Waiting');
+
+waiting:
+SELECT * FROM download WHERE status = 'Waiting' ORDER BY position;
+
+firstWaiting:
+SELECT * FROM download WHERE status = 'Waiting' ORDER BY position LIMIT 1;
+
+claim:
+UPDATE download SET status = 'Downloading', attempt = ? WHERE id = ?;
+
+advance:
+UPDATE download SET status = 'Downloaded', page_count = ?
+WHERE id = ? AND attempt = ? AND status = 'Downloading';
+
+fail:
+UPDATE download SET status = 'Failed', attempt = NULL
+WHERE id = ? AND attempt = ? AND status = 'Downloading';
+
+restore:
+UPDATE download SET status = 'Waiting', attempt = NULL,
+  position = (SELECT coalesce(min(position), 0) - 1 FROM download)
+WHERE status = 'Downloading';
+
+published:
+SELECT attempt FROM download WHERE status = 'Downloaded' AND attempt IS NOT NULL;
+
+move:
+UPDATE download SET position = ? WHERE id = ?;
+
+remove:
+DELETE FROM download WHERE id = ?;

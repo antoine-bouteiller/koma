@@ -1,6 +1,7 @@
 package app.koma.reader
 
 import app.koma.data.ReaderPage
+import app.koma.data.withMihonImage
 import coil3.ImageLoader
 import coil3.decode.DataSource
 import coil3.decode.ImageSource
@@ -13,6 +14,7 @@ import java.io.IOException
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 import okio.Buffer
+import okio.Path.Companion.toOkioPath
 
 class SourcePageKeyer : Keyer<ReaderPage> {
     override fun key(data: ReaderPage, options: Options): String = data.cacheKey
@@ -24,6 +26,13 @@ class SourcePageFetcher(
     private val cache: DiskCache?,
 ) : Fetcher {
     override suspend fun fetch(): SourceFetchResult {
+        data.localFile?.let { file ->
+            return SourceFetchResult(
+                ImageSource(file.toOkioPath(), options.fileSystem),
+                null,
+                DataSource.DISK,
+            )
+        }
         val key = options.diskCacheKey ?: data.cacheKey
         val files = cache?.fileSystem ?: options.fileSystem
         if (options.diskCachePolicy.readEnabled) {
@@ -42,8 +51,7 @@ class SourcePageFetcher(
             }
         }
         if (!options.networkCachePolicy.readEnabled) throw IOException("Page is not cached.")
-        if (data.page.imageUrl == null) data.page.imageUrl = data.source.getImageUrl(data.page)
-        return data.source.getImage(data.page).use { response ->
+        return data.source.withMihonImage(data.page) { response ->
             val bytes = Buffer().apply { writeAll(response.body.source()) }
             val mime = response.body.contentType()?.toString()
             if (options.diskCachePolicy.writeEnabled) {
@@ -53,7 +61,7 @@ class SourcePageFetcher(
                         files.write(editor.data) { writeAll(bytes.clone()) }
                         coroutineContext.ensureActive()
                         editor.commitAndOpenSnapshot()?.let { snapshot ->
-                            return@use SourceFetchResult(
+                            return@withMihonImage SourceFetchResult(
                                 ImageSource(snapshot.data, files, key, snapshot),
                                 mime,
                                 DataSource.NETWORK,

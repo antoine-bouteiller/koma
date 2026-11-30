@@ -131,7 +131,9 @@ flowchart TB
   `doc/architecture/specs/reader.spec.md` `[VC-31.2]`
 - ~~`[SO-12]` An installed app discarded the prior store on upgrade.~~
 - `[SO-12.1]` A fresh store starts empty and reads the full library once a session is available.
-  — demonstrated by `[VC-20.1]`
+  — demonstrated by `[VC-20.2]`
+- `[SO-12.2]` Upgrading from version 1 adds download storage without losing the existing store.
+  — demonstrated by `[VC-21]`
 
 ## Contracts
 
@@ -182,9 +184,10 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 The rest of the schema belongs to its owners: the source tables to
 `doc/architecture/specs/sources/sources.spec.md` `[CT-13.2]`, `pending_write`, `title_activity`
-and `reading_mode` to `doc/architecture/specs/reader.spec.md` `[CT-14.1]`, and Discover's to
-`doc/architecture/specs/discover.spec.md` `[CT-15]`. Together they are version 1 of `koma.db`
-(`[CT-12.1]`).
+and `reading_mode` to `doc/architecture/specs/reader.spec.md` `[CT-14.1]`, Discover's to
+`doc/architecture/specs/discover.spec.md` `[CT-15]`, and the download tables to
+`doc/architecture/specs/offline-reader.spec.md` `[CT-2]` and `[CT-3]`. Together they are version 2 of
+`koma.db` (`[CT-12.2]`).
 
 `status` and `kind` hold enum names. `media` absorbs the details, the reading direction and the
 cover sample: `details` is the backend's JSON, a null `color_cover` means unsampled, otherwise
@@ -347,14 +350,19 @@ repair. Media fetched for an already redirected id does not overwrite survivor m
 
 ~~Startup deleted the prior database before opening a new file.~~
 
-### [CT-12.1] Store startup
+### ~~[CT-12.1] Store startup~~
 
-Kind: schema · Anchor: `app/src/main/kotlin/app/koma/KomaApplication.kt#openKomaDriver`
+~~`AndroidSqliteDriver` created schema version 1 if `koma.db` was absent.~~
 
-`AndroidSqliteDriver` opens `koma.db` and creates schema version 1 if the file is absent. Startup
-neither imports nor deletes another database. An incompatible `koma.db` is not supported. The
-secret store and `SharedPreferenceStore` are separate. A signed-in launch over an empty store
-starts the library update with no cursor.
+### [CT-12.2] Store startup
+
+Kind: schema · Anchor: `app/src/main/kotlin/app/koma/KomaApplication.kt#openKomaDriver`,
+`app/src/main/sqldelight/app/koma/data/db/1.sqm`
+
+`AndroidSqliteDriver` opens `koma.db` and creates schema version 2 if the file is absent. Opening
+version 1 adds the download queue and settings tables without changing existing rows. Startup
+neither imports nor deletes another database. The secret store and `SharedPreferenceStore` are
+separate. A signed-in launch over an empty store starts the library update with no cursor.
 
 ### [CT-13] Refresh scopes
 
@@ -432,8 +440,12 @@ returns image failures. Color tests supply bitmaps through its image-loader seam
   events stub and a library update over a History that never loaded, opening History shows its
   first page without another request. — demonstrates `[SO-10]`
 - ~~`[VC-20]` An upgrade removed the old database and read the library without a cursor.~~
-- `[VC-20.1]` Given no database and a stored session, launching creates `koma.db` at `user_version`
-  1, reads `changes` without a cursor, and shows the titles it returns. — demonstrates `[SO-12.1]`
+- ~~`[VC-20.1]` A fresh installation created `koma.db` at `user_version` 1.~~
+- `[VC-20.2]` Given no database and a stored session, launching creates `koma.db` at `user_version`
+  2, reads `changes` without a cursor, and shows the titles it returns. — demonstrates `[SO-12.1]`
+- `[VC-21]` Given a version 1 `koma.db` with a stored sync cursor, launching upgrades it to version
+  2 and leaves the cursor intact. The download queue starts empty and the settings default to off.
+  — demonstrates `[SO-12.2]`
 
 ## Caveats
 

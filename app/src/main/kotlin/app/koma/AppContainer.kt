@@ -8,6 +8,8 @@ import app.koma.data.AccountRepository
 import app.koma.data.AutoUpdate
 import app.koma.data.AutoUpdatePreferences
 import app.koma.data.Backend
+import app.koma.data.ChapterDownloadProgress
+import app.koma.data.DownloadRepository
 import app.koma.data.HistoryRepository
 import app.koma.data.KomaDatabase
 import app.koma.data.LibraryRepository
@@ -27,10 +29,14 @@ import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import uy.kohesive.injekt.Injekt
@@ -101,6 +107,8 @@ class AppContainer(
      * idling waits for.
      */
     val work: CoroutineDispatcher = Dispatchers.IO,
+    scheduleChapterDownloads: () -> Unit = {},
+    downloadDirectory: File = context.filesDir.resolve("downloads"),
 ) {
     private val store = Store(KomaDatabase(driver), work)
     private val outbox = CoroutineScope(SupervisorJob() + work)
@@ -110,7 +118,9 @@ class AppContainer(
         LibraryRepository(store, backend, media, clock, work, zone, history::syncNewer, ::queued)
     val account = AccountRepository(store, backend)
     val sources = SourceRepository(store, sources, clock)
-    val reader = ReaderRepository(store, backend, media, clock, library, this.sources)
+    val downloads =
+        DownloadRepository(store, downloadDirectory, this.sources::source, scheduleChapterDownloads)
+    val reader = ReaderRepository(store, backend, media, clock, library, this.sources, downloads)
     val updater = LibraryUpdater(store, library, history, media, this.sources, clock)
     val theme = ThemePreferences(preferences)
     val autoUpdate = AutoUpdatePreferences(preferences, scheduleLibraryUpdate)
@@ -126,6 +136,25 @@ class AppContainer(
             true
         } catch (_: IOException) {
             account.pendingWrites.first() == 0
+        }
+
+    /** Runs the queue with an optional platform observer for the life of this worker. */
+    internal suspend fun runChapterDownloads(
+        observe: (suspend (ChapterDownloadProgress?) -> Unit)? = null
+    ) =
+        withContext(work) {
+            val reporting = observe?.let {
+                launch(start = CoroutineStart.UNDISPATCHED) { downloads.activeProgress.collect(it) }
+            }
+            try {
+                downloads.drain()
+            } finally {
+                if (reporting != null)
+                    withContext(NonCancellable) {
+                        reporting.cancelAndJoin()
+                        observe(null)
+                    }
+            }
         }
 
     init {

@@ -43,6 +43,10 @@ class ReaderViewModel(private val container: AppContainer, ref: MediaRef, chapte
         load()
     }
 
+    override fun onCleared() {
+        session.close()
+    }
+
     fun choose(mode: ReadingMode) {
         screen.value = screen.value.copy(mode = mode)
         writes.launch { reader.setMode(session.ref, mode) }
@@ -73,9 +77,14 @@ class ReaderViewModel(private val container: AppContainer, ref: MediaRef, chapte
             try {
                 screen.value =
                     withContext(container.work) {
-                        val mode = screen.value.mode ?: reader.mode(session.ref)
                         val chapter = reader.open(session.ref, screen.value.url)
-                        val pages = reader.pages(chapter)
+                        val pages = reader.pages(chapter, session)
+                        val mode =
+                            screen.value.mode
+                                ?: reader.mode(
+                                    session.ref,
+                                    offline = pages.firstOrNull()?.localFile != null,
+                                )
                         val position =
                             if (pages.isEmpty()) 0
                             else
@@ -116,9 +125,9 @@ class ReaderViewModel(private val container: AppContainer, ref: MediaRef, chapte
         val last = state.chapters.last()
         val next = last.chapter.neighbor(true) ?: return
         following = viewModelScope.launch {
-            val chapter = ReaderChapter(last.chapter.source, next, last.chapter.shownChapters)
+            val chapter = last.chapter.copy(chapter = next)
             try {
-                val pages = withContext(container.work) { reader.pages(chapter) }
+                val pages = withContext(container.work) { reader.pages(chapter, session) }
                 screen.update {
                     if (it.chapters.lastOrNull() !== last) it
                     else it.copy(chapters = it.chapters + LoadedChapter(chapter, pages))

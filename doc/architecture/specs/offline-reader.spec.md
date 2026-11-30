@@ -1,11 +1,12 @@
 ---
 title: Koma offline reader
-status: accepted
+status: implementing
 author: Antoine Bouteiller
 date: 2026-11-30
 module:
   - app/src/main/AndroidManifest.xml
   - app/src/main/kotlin/app/koma/
+  - app/src/main/kotlin/eu/kanade/tachiyomi/source/online/HttpSource.kt
   - app/src/main/sqldelight/
 related:
   - doc/architecture/specs/app.spec.md
@@ -72,7 +73,8 @@ selects a hidden scanlator or outdated part chapter.
 
 ### [CT-2] Queue and storage lifecycle
 
-Kind: invariant · Anchor: null
+Kind: invariant · Anchor: `app/src/main/kotlin/app/koma/data/DownloadRepository.kt`,
+`app/src/main/kotlin/app/koma/data/ReaderRepository.kt#pages`
 
 | Event | Transition |
 | --- | --- |

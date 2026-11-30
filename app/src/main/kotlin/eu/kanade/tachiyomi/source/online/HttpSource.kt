@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import okhttp3.Call
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -95,7 +96,10 @@ abstract class HttpSource : CatalogueSource {
     open suspend fun getImageUrl(page: Page): String = throw UnsupportedOperationException()
 
     /** The image of [page], from [imageRequest] on [client]; throws on a reply that is not 2xx. */
-    suspend fun getImage(page: Page): Response = client.newCall(imageRequest(page)).awaitSuccess()
+    suspend fun getImage(page: Page): Response = imageCall(page).awaitSuccess()
+
+    /** Lets the app keep cancellation connected while consuming the response body. */
+    internal fun imageCall(page: Page): Call = client.newCall(imageRequest(page))
 
     /**
      * Returns the request for getting the source image. Override only if it's needed to override
