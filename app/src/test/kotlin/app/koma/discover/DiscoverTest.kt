@@ -399,6 +399,15 @@ class DiscoverTest {
         app.tap("discover-kind-manhwa")
         app.has("discover-card-300")
         app.missing("discover-show-more-popular")
+        val sectionTitle =
+            app.compose
+                .onNodeWithText("Top rated", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        val sectionArrow =
+            app.compose
+                .onNodeWithTag("discover-title-arrow-top", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        assertTrue(sectionArrow.left >= sectionTitle.right)
         app.tap("discover-title-top")
         app.has("discover-card-100")
         val beforeScroll = app.network.requested(TOP)

@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -277,19 +278,29 @@ private fun FeedShelf(
     onTitle: (MediaRef) -> Unit,
 ) {
     Column(Modifier.testTag("discover-feed-${feed.tag}")) {
-        val action = if (page == null) Modifier else Modifier.clickable(onClick = onOpen)
-        Text(
-            feed.discoverTitle,
-            style = MaterialTheme.typography.titleLarge,
+        val action =
+            if (page == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onOpen)
+        Row(
             modifier =
                 action
                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .semantics {
+                    .semantics(mergeDescendants = true) {
                         heading()
                         if (page == null) stateDescription = "Loading"
                     }
                     .testTag("discover-title-${feed.tag}"),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(feed.discoverTitle, style = MaterialTheme.typography.titleLarge)
+            if (page != null) {
+                Icon(
+                    painterResource(R.drawable.ic_arrow_forward),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp).testTag("discover-title-arrow-${feed.tag}"),
+                )
+            }
+        }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -129,7 +129,7 @@ private fun DiscoverGrid(
     val scroll = rememberLazyGridState()
     TrackHeaderBackdrop(scroll)
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(110.dp),
+        columns = GridCells.Fixed(3),
         state = scroll,
         contentPadding =
             PaddingValues(
