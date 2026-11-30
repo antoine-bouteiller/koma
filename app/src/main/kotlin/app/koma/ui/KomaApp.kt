@@ -61,6 +61,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import app.koma.AppContainer
+import app.koma.DownloadTarget
 import app.koma.R
 import app.koma.auth.SessionViewModel
 import app.koma.auth.SignInPrompt
@@ -79,6 +80,8 @@ import app.koma.update.UpdatePill
 import app.koma.update.UpdateViewModel
 import app.koma.updates.UpdatesView
 import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -204,8 +207,10 @@ private fun AnimatedContentTransitionScope<Scene<NavKey>>.screenChange(
     }
 }
 
+@Composable fun KomaApp(container: AppContainer) = KomaApp(container, emptyFlow())
+
 @Composable
-fun KomaApp(container: AppContainer) {
+internal fun KomaApp(container: AppContainer, opens: Flow<DownloadTarget>) {
     val sessionModel = viewModel { SessionViewModel(container) }
     val updateModel = viewModel { UpdateViewModel(container) }
     val session by sessionModel.session.collectAsStateWithLifecycle()
@@ -221,6 +226,22 @@ fun KomaApp(container: AppContainer) {
     }
     var tab by rememberSaveable { mutableStateOf(Tab.Library) }
     val stacks = Tab.entries.associateWith { rememberNavBackStack(Route.Root(it)) }
+    LaunchedEffect(opens) {
+        opens.collect { target ->
+            when (target) {
+                DownloadTarget.Chapter -> {
+                    tab = Tab.Settings
+                    val stack = stacks.getValue(Tab.Settings)
+                    val downloads = Route.Page(SettingsPage.Downloads)
+                    if (stack.lastOrNull() != downloads) {
+                        stack.popToRoot()
+                        stack.add(downloads)
+                    }
+                }
+                DownloadTarget.Apk -> updateModel.openDialog()
+            }
+        }
+    }
     LaunchedEffect(session.signedIn) {
         if (!session.signedIn) stacks.getValue(Tab.Library).popToRoot()
     }

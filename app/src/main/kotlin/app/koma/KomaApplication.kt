@@ -28,9 +28,12 @@ import kotlinx.coroutines.launch
 
 class KomaApplication : Application() {
     val browser = CustomTabBrowser()
+    internal lateinit var downloadNotifications: DownloadNotifications
+        private set
 
     override fun onCreate() {
         super.onCreate()
+        downloadNotifications = DownloadNotifications(this)
         val downloads = container.downloads
         CoroutineScope(Dispatchers.IO).launch { downloads.reconcileOnLaunch() }
     }

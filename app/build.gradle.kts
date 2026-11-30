@@ -19,6 +19,7 @@ android {
         applicationId = "app.koma"
         minSdk = 26
         targetSdk = 37
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionName = komaVersion
         versionCode = versionCode(komaVersion)
         manifestPlaceholders["appLabel"] = "Koma"
@@ -132,4 +133,7 @@ dependencies {
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
 }

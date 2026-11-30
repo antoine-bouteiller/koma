@@ -1,8 +1,16 @@
 package app.koma.data
 
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -33,6 +41,29 @@ fun httpClient(): OkHttpClient =
 /** Runs [request] and hands its response to [read], closing it after. Blocks. */
 inline fun <T> OkHttpClient.call(request: Request, read: (Response) -> T): T =
     newCall(request).execute().use(read)
+
+/** Cancels a call even while [work] is blocked reading the body, after headers have arrived. */
+internal suspend fun <T> Call.cancelWithCoroutine(work: suspend () -> T): T = coroutineScope {
+    val finished = CompletableDeferred<Unit>()
+    // Start the watcher before the read, and let it run even if the reader's dispatcher is blocked.
+    launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+        try {
+            finished.await()
+        } catch (error: CancellationException) {
+            cancel()
+            throw error
+        }
+    }
+    try {
+        work()
+    } catch (error: IOException) {
+        // A closed socket may report IOException rather than the caller's cancellation.
+        ensureActive()
+        throw error
+    } finally {
+        finished.complete(Unit)
+    }
+}
 
 /** The body of a 2xx reply to a GET of [url]. */
 fun OkHttpClient.getText(url: String): String =

@@ -18,7 +18,11 @@ class ChapterDownloadWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = (applicationContext as KomaApplication).container
-        return if (container.runChapterDownloads(connected = ::connected)) Result.success()
+        // Ordinary notices work even when Android disallows starting a dataSync foreground service.
+        val observe =
+            container.downloadNotifications.observeChapters(container.downloads::cancelAttempt)
+        return if (container.runChapterDownloads(connected = ::connected, observe = observe))
+            Result.success()
         else Result.retry()
     }
 

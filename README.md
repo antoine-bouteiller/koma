@@ -43,7 +43,8 @@ Run from the repository root, inside the dev shell.
 
 | Command | Does |
 | --- | --- |
-| `./gradlew testDebugUnitTest` | Runs every test on the JVM with Robolectric, the UI included |
+| `./gradlew testDebugUnitTest` | Runs the JVM tests with Robolectric, the UI included |
+| `./gradlew connectedDebugAndroidTest` | Runs notification and cancellation tests on the connected Android device |
 | `./gradlew lintDebug` | Runs Android Lint; a warning fails it |
 | `./gradlew installDebug` | Installs Koma Dev (`app.koma.dev`) on the device `adb` lists |
 | `./gradlew assembleRelease` | Builds `app-universal-release.apk` and `app-arm64-v8a-release.apk` in `app/build/outputs/apk/release/`, signed with the debug key unless `KOMA_KEYSTORE` is set |
@@ -53,7 +54,7 @@ Android Studio opens the repository as a Gradle project, with Compose previews a
 
 ## Tests
 
-Tests run the whole app on the JVM through `app/src/test/kotlin/app/koma/testing/AppHarness.kt`:
+JVM tests run the whole app through `app/src/test/kotlin/app/koma/testing/AppHarness.kt`:
 an in-memory secret store, a fake browser, a fixed clock, and `FakeNetwork`, an OkHttp interceptor
 that answers from stubs and fails the test on any request no stub answers. Work runs on the main
 looper there, so Compose's idling waits for it. The harness records image URLs and returns failures

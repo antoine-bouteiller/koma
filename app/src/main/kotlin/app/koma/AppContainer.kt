@@ -110,6 +110,9 @@ class AppContainer(
     scheduleChapterDownloads: () -> Unit = {},
     downloadDirectory: File = context.filesDir.resolve("downloads"),
 ) {
+    internal val downloadNotifications: DownloadNotifications
+        get() = (context.applicationContext as KomaApplication).downloadNotifications
+
     private val store = Store(KomaDatabase(driver), work)
     internal val accountGeneration: Int
         get() = store.generation

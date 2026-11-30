@@ -35,8 +35,8 @@ progress covers.
 - ~~`[NG-4]` Offline chapter downloads and background library updates with notifications.~~
 - `[NG-4.1]` Offline chapter downloads.
 
-This is the reader baseline, including the download seam in `[KD-43]`. The planned extension is
-specified in `doc/architecture/specs/offline-reader.spec.md`.
+This is the reader baseline, including the download seam in `[KD-43]`.
+`doc/architecture/specs/offline-reader.spec.md` specifies the offline download extension.
 
 ## Design
 

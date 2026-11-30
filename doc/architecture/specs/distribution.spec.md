@@ -236,8 +236,8 @@ step's action, over an outlined one that closes the dialog.
 
 Test tags: `update-pill`, `update-dialog`, `update-title`, `update-subtitle`, `update-message`,
 `update-error`, `update-progress`, `update-size`, `update-action`, `update-dismiss`. Dismissing
-closes the dialog; a download under way goes on. The planned Android progress notification and
-APK cancellation are specified in `doc/architecture/specs/offline-reader.spec.md` `[CT-5]`.
+closes the dialog without stopping a download. For the Android progress notification and its Cancel
+action, see `doc/architecture/specs/offline-reader.spec.md` `[CT-5]`.
 
 ### [CT-4] Publication invariants
 

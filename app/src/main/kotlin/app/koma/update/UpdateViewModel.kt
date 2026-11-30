@@ -4,14 +4,21 @@ import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.koma.AppContainer
+import app.koma.DownloadTarget
 import app.koma.data.failed
 import java.io.File
 import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -70,20 +77,54 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
     private fun download(release: Release) {
         step.value = UpdateStep.Downloading(release, 0, null)
         viewModelScope.launch {
-            val failed =
-                withContext(container.work) {
-                    failed {
-                        downloadApk(container.http, release.url, apk) { done, total ->
-                            step.value = UpdateStep.Downloading(release, done, total)
+            val attempt = UUID.randomUUID().toString()
+            val transfer = coroutineContext.job
+            val notifications = container.downloadNotifications
+            val reporting =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    step.collect { current ->
+                        if (current is UpdateStep.Downloading) {
+                            notifications.apk(
+                                attempt,
+                                release.version,
+                                current.done,
+                                current.total,
+                            ) {
+                                transfer.cancel()
+                            }
+                            // Android rate-limits notification updates. Keep the latest bytes in
+                            // the UI.
+                            delay(250)
                         }
                     }
                 }
+            val failed =
+                try {
+                    val result =
+                        withContext(container.work) {
+                            failed {
+                                downloadApkCancellable(container.http, release.url, apk) {
+                                    done,
+                                    total ->
+                                    step.value = UpdateStep.Downloading(release, done, total)
+                                }
+                            }
+                        }
+                    ensureActive()
+                    result
+                } catch (error: CancellationException) {
+                    step.value = UpdateStep.Offered(release)
+                    throw error
+                } finally {
+                    reporting.cancel()
+                    notifications.clear(DownloadTarget.Apk, attempt)
+                }
             if (failed) {
                 step.value = UpdateStep.Failed(release)
-                return@launch
+            } else {
+                step.value = UpdateStep.Downloaded(release)
+                container.installApk(apk)
             }
-            step.value = UpdateStep.Downloaded(release)
-            container.installApk(apk)
         }
     }
 }

@@ -1,6 +1,6 @@
 ---
 title: Koma offline reader
-status: implementing
+status: implemented
 author: Antoine Bouteiller
 date: 2026-11-30
 module:
@@ -148,7 +148,9 @@ a previous account session or an obsolete binding does not trigger new work.
 
 ### [CT-5] Progress notification
 
-Kind: boundary · Anchor: null
+Kind: boundary · Anchor: `app/src/main/kotlin/app/koma/DownloadNotifications.kt`,
+`app/src/main/kotlin/app/koma/update/UpdateViewModel.kt`,
+`app/src/main/kotlin/app/koma/MainActivity.kt`
 
 | Transfer | Label | Progress | Cancel |
 | --- | --- | --- | --- |
