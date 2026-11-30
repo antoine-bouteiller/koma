@@ -2,6 +2,7 @@ package app.koma.title
 
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import app.koma.data.BackendId
 import app.koma.data.DownloadKey
@@ -186,7 +187,7 @@ class TitleDownloadsTest {
     }
 
     @Test
-    fun `a row follows its chapter from waiting to downloading to downloaded and removes its copy`() {
+    fun `a chapter shows progress without a text label and opens Delete from its downloaded control`() {
         val source = GatedSource(gate = CompletableDeferred())
         solo(source)
         app.network.answer("$TEST_SOURCE/chapter/c/6", 200, """["$TEST_SOURCE/img/6"]""")
@@ -199,15 +200,24 @@ class TitleDownloadsTest {
         val worker = app.startDownloads()
         app.awaitIdle()
         label("download-c/6", "Downloading")
+        app.compose.onNodeWithText("Downloading").assertDoesNotExist()
 
         source.gate?.complete(Unit)
         app.work { worker.join() }
         label("download-c/6", "Downloaded")
         assertTrue(
-            app.work { app.container.downloads.localPages(DownloadKey(77, "a", "c/6")) != null }
+            app.work {
+                app.container.downloads.localPages(DownloadKey(77, "a", "c/6"))?.use {
+                    it.pages.isNotEmpty()
+                } == true
+            }
         )
 
-        tapRow("download-remove-c/6")
+        app.missing("download-remove-c/6")
+        tapRow("download-c/6")
+        app.text("download-remove-c/6", "Delete")
+        assertEquals(listOf("c/6"), queued())
+        app.tap("download-remove-c/6")
         label("download-c/6", "Download")
         assertEquals(emptyList<String>(), queued())
     }

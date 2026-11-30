@@ -6,6 +6,7 @@ date: 2026-11-30
 module:
   - app/src/main/AndroidManifest.xml
   - app/src/main/kotlin/app/koma/
+  - app/src/main/res/drawable/
   - app/src/main/kotlin/eu/kanade/tachiyomi/source/online/HttpSource.kt
   - app/src/main/sqldelight/
 related:
@@ -39,7 +40,7 @@ how much reading material Koma fetches or keeps on the device.
 ## Outcome
 
 - `[SO-1]` A user can queue one chapter or an unread batch from the title page and later open a
-  completed chapter without a network. — demonstrated by `[VC-1]`, `[VC-2]`
+  completed chapter without a network. — demonstrated by `[VC-1]`, `[VC-2]`, `[VC-8]`
 - `[SO-2]` A user can see and reorder waiting chapters and cancel or remove downloads from
   Settings → Downloads. — demonstrated by `[VC-3]`, `[VC-4]`
 - `[SO-3]` The active chapter and APK downloads show progress in Android notifications and can
@@ -49,15 +50,21 @@ how much reading material Koma fetches or keeps on the device.
 
 ## Contracts
 
-### [CT-1] Title page and selection
+### ~~[CT-1] Title page and selection~~
+
+~~Chapter rows showed text status and a separate Remove button.~~
+
+### [CT-1.1] Title page and selection
 
 Kind: boundary · Anchor: `app/src/main/kotlin/app/koma/title/ChaptersSection.kt`,
 `app/src/main/kotlin/app/koma/title/TitleViewModel.kt#downloadUnread`
 
 The Chapters header has a bulk download button. Each shown chapter row has a trailing download
-button independent of the row's reader action. The button queues that exact chapter, even if read.
-Once queued it shows Waiting or Downloading. A completed copy shows Downloaded and offers Remove.
-A failed download shows Retry. The row remains readable independently of the download action.
+control independent of the row's reader action. The circled arrow queues that exact chapter, even
+if read. Waiting shows a circular indicator and an arrow. The active download animates a wavy
+indicator around the arrow. A completed copy shows the filled check circle. Tapping it opens a
+menu with Delete. A failed download shows an error icon that retries it. The controls expose their
+state and action to accessibility without making the chapter row itself a download target.
 
 | Bulk menu action | Target from the shown list in reading order |
 | --- | --- |
@@ -139,7 +146,7 @@ New means newly added to an already stored source list, not the initial list fro
 Use the existing discovery rules (`doc/architecture/specs/sources/sources.spec.md` `[CT-22.3]`) for
 library updates and title refreshes rather than polling. Persist automatic queue additions with the
 new chapter records so an interrupted refresh cannot lose them. Apply the same visibility and
-deduplication rules as `[CT-1]`. Automatic requests do not retry failed entries. Use the existing
+deduplication rules as `[CT-1.1]`. Automatic requests do not retry failed entries. Use the existing
 last-page event (`doc/architecture/specs/reader.spec.md` `[CT-6.4]`) and the progress overlay after
 local completion, without waiting for the tracker. Tracker edits, skipped chapters becoming read,
 and page preloading do not trigger deletion or read-ahead. Closing the reader does not cancel a
@@ -196,6 +203,9 @@ separate. When Android hides notifications, the in-app queue and update dialog s
   in reading order and B already waiting. Only the finished chapter's copy is removed and only C
   is added. A tracker-only progress increase does not remove copies or add jobs. With both
   settings back off, finishing another chapter does neither. — demonstrates `[SO-4]`
+- `[VC-8]` Start and stall a chapter download from its row. The row shows an accessible progress
+  indicator instead of a status label. When it finishes, tap the completed control. Delete appears
+  but does not run until selected. Selecting it makes the copy unavailable. — demonstrates `[SO-1]`
 
 ## Caveats
 

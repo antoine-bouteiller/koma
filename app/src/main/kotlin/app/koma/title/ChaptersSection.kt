@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,6 +34,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -202,15 +207,29 @@ private fun DownloadAction(chapter: ChapterRow, model: TitleViewModel) {
     val tag = "download-${chapter.key}"
     when (chapter.download) {
         DownloadStatus.NotDownloaded ->
-            DownloadButton("Download", R.drawable.ic_download, tag) { model.download(chapter) }
-        DownloadStatus.Waiting -> DownloadLabel("Waiting", tag)
-        DownloadStatus.Downloading -> DownloadLabel("Downloading", tag)
+            DownloadButton("Download", R.drawable.ic_download_circle, tag) {
+                model.download(chapter)
+            }
+        DownloadStatus.Waiting -> DownloadProgress(tag, active = false)
+        DownloadStatus.Downloading -> DownloadProgress(tag, active = true)
         DownloadStatus.Failed ->
-            DownloadButton("Retry", R.drawable.ic_refresh, tag) { model.retryDownload(chapter) }
+            DownloadButton("Retry", R.drawable.ic_error, tag, MaterialTheme.colorScheme.error) {
+                model.retryDownload(chapter)
+            }
         DownloadStatus.Downloaded -> {
-            DownloadLabel("Downloaded", tag)
-            DownloadButton("Remove", R.drawable.ic_close, "download-remove-${chapter.key}") {
-                model.removeDownload(chapter)
+            var open by remember { mutableStateOf(false) }
+            Box {
+                DownloadButton("Downloaded", R.drawable.ic_check_circle_filled, tag) { open = true }
+                DropdownMenu(open, onDismissRequest = { open = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Delete") },
+                        onClick = {
+                            open = false
+                            model.removeDownload(chapter)
+                        },
+                        modifier = Modifier.testTag("download-remove-${chapter.key}"),
+                    )
+                }
             }
         }
     }
@@ -221,27 +240,41 @@ private fun DownloadButton(
     label: String,
     @DrawableRes icon: Int,
     tag: String,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: () -> Unit,
 ) {
-    IconButton(
-        onClick,
-        Modifier.semantics { contentDescription = label }.testTag(tag),
-    ) {
-        Icon(painterResource(icon), contentDescription = null)
+    IconButton(onClick, Modifier.testTag(tag)) {
+        Icon(painterResource(icon), contentDescription = label, Modifier.size(26.dp), tint)
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun DownloadLabel(label: String, tag: String) {
-    Text(
-        label,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier =
-            Modifier.padding(horizontal = 8.dp)
-                .semantics(mergeDescendants = true) { contentDescription = label }
-                .testTag(tag),
-    )
+private fun DownloadProgress(tag: String, active: Boolean) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val stroke = Stroke(with(LocalDensity.current) { 2.dp.toPx() }, cap = StrokeCap.Round)
+    Box(
+        Modifier.size(48.dp)
+            .semantics { contentDescription = if (active) "Downloading" else "Waiting" }
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularWavyProgressIndicator(
+            modifier = Modifier.size(26.dp).padding(1.dp),
+            color = color,
+            trackColor = Color.Transparent,
+            stroke = stroke,
+            trackStroke = stroke,
+            amplitude = if (active) 0.6f else 0f,
+            wavelength = 7.dp,
+        )
+        Icon(
+            painterResource(R.drawable.ic_download_arrow),
+            contentDescription = null,
+            modifier = Modifier.size(26.dp),
+            tint = color,
+        )
+    }
 }
 
 /** A chapter or a source manga: its name over a smaller detail, greyed out once [read]. */
