@@ -31,6 +31,7 @@ related:
   - doc/architecture/specs/backend/backend.spec.md
   - doc/architecture/specs/sources/sources.spec.md
   - doc/architecture/specs/reader.spec.md
+  - doc/architecture/specs/offline-reader.spec.md
   - doc/architecture/specs/discover.spec.md
   - doc/architecture/specs/distribution.spec.md
 ---
