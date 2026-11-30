@@ -123,10 +123,12 @@ class LibraryUpdater(
 
     /** The names of the chapters found on the title; null when no source binds it. */
     private suspend fun update(ref: MediaRef, refresh: Boolean, generation: Int): List<String>? {
-        val binding =
-            sources.binding(ref).first() ?: sources.resolve(media.loadDetails(ref)) ?: return null
+        val stored = sources.binding(ref).first()
+        val binding = stored ?: sources.resolve(media.loadDetails(ref)) ?: return null
         if (store.generation != generation) return emptyList()
-        val found = sources.newChapters(binding, refresh, generation).orEmpty()
+        val found =
+            if (stored == null) sources.newChapters(binding, refresh, generation).orEmpty()
+            else sources.newChapters(ref, binding, refresh, generation).orEmpty()
         if (found.isEmpty()) return emptyList()
         val excluded = sources.excludedScanlators(ref).first()
         val shown = withoutOutdatedParts(sources.chapters(binding).orEmpty()).map { it.url }.toSet()

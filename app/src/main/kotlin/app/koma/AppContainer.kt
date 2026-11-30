@@ -111,15 +111,23 @@ class AppContainer(
     downloadDirectory: File = context.filesDir.resolve("downloads"),
 ) {
     private val store = Store(KomaDatabase(driver), work)
+    internal val accountGeneration: Int
+        get() = store.generation
+
     private val outbox = CoroutineScope(SupervisorJob() + work)
     val media = MediaRepository(store, backend)
     val history = HistoryRepository(store, backend, media, zone, work)
     val library =
         LibraryRepository(store, backend, media, clock, work, zone, history::syncNewer, ::queued)
     val account = AccountRepository(store, backend)
-    val sources = SourceRepository(store, sources, clock)
     val downloads =
-        DownloadRepository(store, downloadDirectory, this.sources::source, scheduleChapterDownloads)
+        DownloadRepository(
+            store,
+            downloadDirectory,
+            { id -> sources.firstOrNull { it.source.id == id }?.source },
+            scheduleChapterDownloads,
+        )
+    val sources = SourceRepository(store, sources, clock, downloads)
     val reader = ReaderRepository(store, backend, media, clock, library, this.sources, downloads)
     val updater = LibraryUpdater(store, library, history, media, this.sources, clock)
     val theme = ThemePreferences(preferences)

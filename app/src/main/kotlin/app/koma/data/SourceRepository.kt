@@ -17,6 +17,33 @@ import kotlinx.coroutines.sync.withLock
 /** The source manga behind a media: [source] is Mihon's `Source.id`. */
 data class Binding(val source: Long, val mangaUrl: String, val title: String)
 
+internal fun KomaDatabase.isCurrentBinding(target: MediaRef, binding: Binding): Boolean =
+    bindingQueries.one(target.backend.name, target.id, ::Binding).executeAsOneOrNull()?.let {
+        it.source == binding.source && it.mangaUrl == binding.mangaUrl
+    } == true
+
+internal fun KomaDatabase.shownChapters(
+    target: MediaRef,
+    chapters: List<SChapter>,
+): List<SChapter> {
+    val excluded =
+        excludedScanlatorQueries.excluded(target.backend.name, target.id).executeAsList().toSet()
+    return withoutOutdatedParts(chapters).filter { it.scanlator !in excluded }
+}
+
+internal fun KomaDatabase.storedChapters(binding: Binding): List<SChapter> =
+    chapterQueries
+        .stored(binding.source, binding.mangaUrl) { url, name, scanlator, number, uploaded ->
+            SChapter.create().apply {
+                this.url = url
+                this.name = name
+                this.scanlator = scanlator
+                chapter_number = number?.toFloat() ?: -1f
+                date_upload = uploaded
+            }
+        }
+        .executeAsList()
+
 /** A source manga the user may bind a media to. */
 data class Candidate(val source: Long, val sourceName: String, val manga: SManga)
 
@@ -28,6 +55,7 @@ class SourceRepository(
     private val store: Store,
     private val sources: List<CatalogSource>,
     private val clock: Clock,
+    private val downloads: DownloadRepository? = null,
 ) {
     // A source refuses a second chapter load of one manga while the first runs, even from another
     // screen: a title reopened as it closes asks again before the closing screen's load ends.
@@ -125,6 +153,19 @@ class SourceRepository(
         generation: Int,
     ): List<SChapter>? = load(binding, refresh, generation)?.found
 
+    internal suspend fun newChapters(
+        ref: MediaRef,
+        binding: Binding,
+        refresh: Boolean,
+        generation: Int,
+    ): List<SChapter>? = load(binding, refresh, generation, ref)?.found
+
+    internal suspend fun refreshChapters(
+        ref: MediaRef,
+        binding: Binding,
+        generation: Int,
+    ): List<SChapter>? = load(binding, refresh = true, generation, ref)?.chapters
+
     /** Whether [binding]'s chapter list is stored. */
     fun listed(binding: Binding): Boolean = store.read {
         chapterQueries.listed(binding.source, binding.mangaUrl).executeAsOne() > 0
@@ -141,6 +182,7 @@ class SourceRepository(
         binding: Binding,
         refresh: Boolean,
         generation: Int = store.generation,
+        ref: MediaRef? = null,
     ): Loaded? {
         val source = source(binding.source) ?: return null
         val load = loads.computeIfAbsent(binding.source to binding.mangaUrl) { Mutex() }
@@ -159,26 +201,46 @@ class SourceRepository(
                     .getMangaUpdate(manga, emptyList(), fetchDetails = false, fetchChapters = true)
                     .chapters
                     .distinctBy { it.url }
-            val found = store.write {
-                put(binding, chapters, markFound = generation == store.generation)
-            }
+            val (found, added) =
+                store.write {
+                    val current = generation == store.generation
+                    val found = put(binding, chapters, markFound = current)
+                    val added =
+                        current &&
+                            ref != null &&
+                            found.isNotEmpty() &&
+                            enqueueNewChapters(canonical(ref), binding, chapters, found)
+                    found to added
+                }
+            if (added) downloads?.requestWork()
             Loaded(chapters, found)
         }
     }
 
-    private fun stored(binding: Binding): List<SChapter>? = store.read {
-        if (!listed(binding)) return@read null
-        chapterQueries
-            .stored(binding.source, binding.mangaUrl) { url, name, scanlator, number, uploaded ->
-                SChapter.create().apply {
-                    this.url = url
-                    this.name = name
-                    this.scanlator = scanlator
-                    chapter_number = number?.toFloat() ?: -1f
-                    date_upload = uploaded
+    private fun KomaDatabase.enqueueNewChapters(
+        target: MediaRef,
+        binding: Binding,
+        chapters: List<SChapter>,
+        found: List<SChapter>,
+    ): Boolean {
+        val downloads = downloads ?: return false
+        if (!downloadSettings().autoDownloadNew || !isCurrentBinding(target, binding)) return false
+        if (libraryEntryQueries.entry(target.backend.name, target.id).executeAsOneOrNull() == null)
+            return false
+        val progress = storedProgress(target)
+        val newUrls = found.mapTo(mutableSetOf()) { it.url }
+        val requests =
+            shownChapters(target, chapters)
+                .asReversed()
+                .filter {
+                    it.url in newUrls && !isChapterRead(chapterNumber(it.chapter_number), progress)
                 }
-            }
-            .executeAsList()
+                .map { DownloadRequest(binding, it) }
+        return downloads.enqueueInTransaction(this, requests)
+    }
+
+    private fun stored(binding: Binding): List<SChapter>? = store.read {
+        if (listed(binding)) storedChapters(binding) else null
     }
 
     /** The scanlators whose chapters [ref]'s title hides. */

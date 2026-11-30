@@ -147,7 +147,8 @@ class ReaderViewModel(private val container: AppContainer, ref: MediaRef, chapte
 
     fun shown(chapter: LoadedChapter, page: Int) {
         if (
-            chapter !in screen.value.chapters ||
+            !session.isOpen ||
+                chapter !in screen.value.chapters ||
                 page != chapter.pages.lastIndex ||
                 !finished.add(chapter.chapter)
         )
@@ -157,7 +158,7 @@ class ReaderViewModel(private val container: AppContainer, ref: MediaRef, chapte
         // flush.
         writes.launch {
             before?.join()
-            reader.finish(session, chapter.chapter)
+            reader.finish(session, chapter.chapter, recordedWhileOpen = true)
         }
     }
 

@@ -208,18 +208,32 @@ class LibraryRepository(
         queue(ref, progress = progress, generation = generation)
     }
 
+    /** A reader finish may do local work even when it does not advance tracker progress. */
+    internal suspend fun queueProgress(
+        ref: MediaRef,
+        progress: Double?,
+        generation: Int,
+        afterProgress: KomaDatabase.(MediaRef) -> Unit,
+    ) {
+        queue(ref, progress = progress, generation = generation, afterProgress = afterProgress)
+    }
+
     private suspend fun queue(
         ref: MediaRef,
         status: ListStatus? = null,
         score: Double? = null,
         progress: Double? = null,
         generation: Int = store.generation,
+        afterProgress: (KomaDatabase.(MediaRef) -> Unit)? = null,
     ) {
         val queued = store.write {
             if (!active(generation)) return@write null
             val target = canonical(ref)
             val before = storedProgress(target)
-            if (progress != null && progress <= before) return@write null
+            if (status == null && score == null && (progress == null || progress <= before)) {
+                afterProgress?.invoke(this, target)
+                return@write null
+            }
             val old = pendingWriteQueries.one(target.backend.name, target.id).executeAsOneOrNull()
             val now = clock.millis()
             pendingWriteQueries.put(
@@ -232,6 +246,7 @@ class LibraryRepository(
                 old?.queued_at ?: now,
             )
             if (progress != null) recordLocalRead(target, before, progress, now)
+            afterProgress?.invoke(this, target)
             target
         }
         if (queued != null) onQueued(queued)

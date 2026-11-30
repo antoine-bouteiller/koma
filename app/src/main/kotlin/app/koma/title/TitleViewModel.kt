@@ -15,6 +15,7 @@ import app.koma.ui.theme.seedColor
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
+import eu.kanade.tachiyomi.source.model.SChapter
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -197,12 +198,16 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
                 }
             return
         }
+        val generation = container.accountGeneration
         read(keep = true) {
             pullBackend()
             // A pull never searches the sources: only a stored binding has chapters to refetch.
             val binding = container.sources.binding(ref).first()
             if (binding == null) reading.value ?: Chapters.Loading
-            else bound(binding, fetch = true, pickIfUnavailable = false)
+            else {
+                val chapters = container.sources.refreshChapters(ref, binding, generation)
+                if (chapters == null) Chapters.Failed else showBound(binding, chapters)
+            }
         }
     }
 
@@ -281,17 +286,17 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
     private suspend fun bound(
         binding: Binding,
         fetch: Boolean = false,
-        pickIfUnavailable: Boolean = true,
     ): Chapters {
-        val details = checkNotNull(details)
         val chapters =
             container.sources.chapters(binding, refresh = fetch)
-                ?: return if (pickIfUnavailable) picking(details, cancel = false)
-                else Chapters.Failed
-        return boundChapters(chapters, changeable = container.sources.count > 1, binding).also {
+                ?: return picking(checkNotNull(details), cancel = false)
+        return showBound(binding, chapters)
+    }
+
+    private fun showBound(binding: Binding, chapters: List<SChapter>): Chapters.Bound =
+        boundChapters(chapters, changeable = container.sources.count > 1, binding).also {
             bound = it
         }
-    }
 
     /** Shows or hides the chapters of [scanlator]. */
     fun showScanlator(scanlator: String, shown: Boolean) {

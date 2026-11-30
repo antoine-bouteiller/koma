@@ -196,6 +196,19 @@ class DownloadRepository(
         }
     }
 
+    /** Hides only a complete copy, returning its files to discard after the caller commits. */
+    internal fun removeDownloadedInTransaction(db: KomaDatabase, key: DownloadKey): String? =
+        with(db) {
+            val row = download(key)?.takeIf { it.state == DownloadStatus.Downloaded } ?: return null
+            downloadQueries.remove(row.id)
+            checkNotNull(row.attempt)
+        }
+
+    internal suspend fun discardRemovedCopy(attempt: String) = lifecycle.withLock {
+        // A reader that looked up the old row can finish taking its lease first.
+        files.discard(attempt)
+    }
+
     internal suspend fun localPages(key: DownloadKey): DownloadFiles.Lease? = lifecycle.withLock {
         val row = store.read { download(key) } ?: return@withLock null
         if (row.state != DownloadStatus.Downloaded) return@withLock null

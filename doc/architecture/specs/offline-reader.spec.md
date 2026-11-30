@@ -125,7 +125,9 @@ chapters.
 
 ### [CT-4] Automatic triggers
 
-Kind: event · Anchor: null
+Kind: event · Anchor: `app/src/main/kotlin/app/koma/data/SourceRepository.kt#enqueueNewChapters`,
+`app/src/main/kotlin/app/koma/reader/ReaderViewModel.kt#shown`,
+`app/src/main/kotlin/app/koma/data/ReaderRepository.kt#finish`
 
 | Event | Enabled setting | Action |
 | --- | --- | --- |
@@ -140,7 +142,9 @@ new chapter records so an interrupted refresh cannot lose them. Apply the same v
 deduplication rules as `[CT-1]`. Automatic requests do not retry failed entries. Use the existing
 last-page event (`doc/architecture/specs/reader.spec.md` `[CT-6.4]`) and the progress overlay after
 local completion, without waiting for the tracker. Tracker edits, skipped chapters becoming read,
-and page preloading do not trigger deletion or read-ahead. A stale session cannot trigger new work.
+and page preloading do not trigger deletion or read-ahead. Closing the reader does not cancel a
+finish that was already recorded. A closed reader cannot record another finish, and a finish from
+a previous account session or an obsolete binding does not trigger new work.
 
 ### [CT-5] Progress notification
 

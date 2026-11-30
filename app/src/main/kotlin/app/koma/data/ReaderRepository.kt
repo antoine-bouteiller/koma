@@ -22,7 +22,10 @@ enum class ReadingMode {
 data class ReaderSession internal constructor(val ref: MediaRef, internal val generation: Int) :
     Closeable {
     private val leases = mutableListOf<Closeable>()
-    private var closed = false
+    @Volatile private var closed = false
+
+    internal val isOpen: Boolean
+        get() = !closed
 
     @Synchronized
     internal fun hold(lease: Closeable) {
@@ -106,11 +109,7 @@ class ReaderRepository(
         val binding = sources.binding(ref).first() ?: throw IOException("No bound source.")
         val source = sources.source(binding.source) ?: throw IOException("Source unavailable.")
         val chapters = sources.chapters(binding) ?: throw IOException("Chapters unavailable.")
-        val excluded = sources.excludedScanlators(ref).first()
-        val shown =
-            withoutOutdatedParts(chapters).filter {
-                it.scanlator == null || it.scanlator !in excluded
-            }
+        val shown = store.read { shownChapters(canonical(ref), chapters) }
         val chapter =
             shown.firstOrNull { it.url == chapterUrl } ?: throw IOException("Chapter unavailable.")
         return ReaderChapter(source, chapter, shown, binding)
@@ -191,9 +190,49 @@ class ReaderRepository(
      * Queues [chapter]'s number as progress. Finishing an unread chapter counts the title as read
      * now and forgets its saved page.
      */
-    suspend fun finish(session: ReaderSession, chapter: ReaderChapter) {
-        val progress = chapterNumber(chapter.chapter.chapter_number) ?: return
-        library.queueProgress(session.ref, progress, session.generation)
+    suspend fun finish(session: ReaderSession, chapter: ReaderChapter) =
+        finish(session, chapter, recordedWhileOpen = session.isOpen)
+
+    internal suspend fun finish(
+        session: ReaderSession,
+        chapter: ReaderChapter,
+        recordedWhileOpen: Boolean,
+    ) {
+        val progress = chapterNumber(chapter.chapter.chapter_number)
+        val binding = chapter.binding
+        val downloads = downloads
+        if (binding == null || downloads == null) {
+            if (progress != null) library.queueProgress(session.ref, progress, session.generation)
+            return
+        }
+        val key = DownloadKey(binding, chapter.chapter.url)
+        var removed: String? = null
+        var added = false
+        library.queueProgress(session.ref, progress, session.generation) { target ->
+            if (!recordedWhileOpen || !isCurrentBinding(target, binding)) return@queueProgress
+            val settings = downloadSettings()
+            if (settings.autoDeleteOnRead) {
+                removed = downloads.removeDownloadedInTransaction(this, key)
+            }
+            settings.autoDownloadNext?.let { count ->
+                val updatedProgress = storedProgress(target)
+                val requests =
+                    shownChapters(target, storedChapters(binding))
+                        .asReversed()
+                        .asSequence()
+                        .dropWhile { it.url != key.chapterUrl }
+                        .drop(1)
+                        .filter {
+                            !isChapterRead(chapterNumber(it.chapter_number), updatedProgress)
+                        }
+                        .take(count)
+                        .map { DownloadRequest(binding, it) }
+                        .toList()
+                added = downloads.enqueueInTransaction(this, requests)
+            }
+        }
+        removed?.let { downloads.discardRemovedCopy(it) }
+        if (added) downloads.requestWork()
     }
 
     private fun KomaDatabase.boundId(target: MediaRef, chapter: ReaderChapter): Long? =
