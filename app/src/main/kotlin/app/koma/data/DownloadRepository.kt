@@ -105,6 +105,16 @@ class DownloadRepository(
             }
             .distinctUntilChanged()
 
+    fun settings(): Flow<DownloadSettings> =
+        store
+            .watch({ listOf(downloadQueries.settings()) }) { downloadSettings() }
+            .distinctUntilChanged()
+
+    /** Applies [change] to the stored settings in one transaction. */
+    suspend fun updateSettings(change: (DownloadSettings) -> DownloadSettings) {
+        store.write { putDownloadSettings(change(downloadSettings())) }
+    }
+
     suspend fun enqueue(requests: List<DownloadRequest>) {
         if (store.write { enqueueInTransaction(this, requests, retryFailed = true) }) requestWork()
     }

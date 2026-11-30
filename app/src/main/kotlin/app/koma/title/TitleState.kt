@@ -2,7 +2,12 @@ package app.koma.title
 
 import androidx.annotation.DrawableRes
 import app.koma.R
+import app.koma.data.Binding
 import app.koma.data.Candidate
+import app.koma.data.DownloadEntry
+import app.koma.data.DownloadKey
+import app.koma.data.DownloadRequest
+import app.koma.data.DownloadStatus
 import app.koma.data.ListEntry
 import app.koma.data.ListStatus
 import app.koma.data.Media
@@ -90,6 +95,8 @@ sealed interface Chapters {
         val changeable: Boolean,
         /** Shown in place of an empty list. */
         val note: String?,
+        /** The source manga the chapters belong to; their downloads are keyed by it. */
+        val binding: Binding? = null,
     ) : Chapters
 }
 
@@ -107,6 +114,8 @@ data class ChapterRow(
     val date: String? = null,
     /** The page, from 0, the user left it at; null unless it is the next chapter to read. */
     val page: Int? = null,
+    /** The state of this chapter's offline copy. */
+    val download: DownloadStatus = DownloadStatus.NotDownloaded,
 )
 
 /** A source manga the title can be bound to. */
@@ -149,6 +158,43 @@ fun skipsAhead(row: ChapterRow, next: ChapterRow?): Boolean {
     val number = row.number ?: return false
     val nextNumber = next?.number ?: return false
     return number > nextNumber
+}
+
+/** [chapters] with each row's offline state from the [downloads] of its own source manga. */
+fun downloadedChapters(chapters: Chapters?, downloads: List<DownloadEntry>): Chapters? {
+    if (chapters !is Chapters.Bound) return chapters
+    val binding = chapters.binding ?: return chapters
+    val states = downloads.associate { it.request.key to it.status }
+    return chapters.copy(
+        chapters =
+            chapters.chapters.map {
+                it.copy(
+                    download = states[DownloadKey(binding, it.key)] ?: DownloadStatus.NotDownloaded
+                )
+            }
+    )
+}
+
+/**
+ * The shown chapters the user has not read, in reading order (bottom to top), cut to the first
+ * [limit] or all of them. Chapters already downloaded or waiting still count toward the limit.
+ */
+fun downloadTargets(chapters: Chapters?, limit: Int?): List<ChapterRow> {
+    val unread = (chapters as? Chapters.Bound)?.chapters.orEmpty().asReversed().filter { !it.read }
+    return if (limit == null) unread else unread.take(limit)
+}
+
+/** The queue request for [row], titled [title] when the tracker names one. */
+fun downloadRequest(chapters: Chapters?, row: ChapterRow, title: String): DownloadRequest? {
+    val binding = (chapters as? Chapters.Bound)?.binding ?: return null
+    return DownloadRequest(
+        DownloadKey(binding, row.key),
+        title.ifEmpty { binding.title },
+        row.name,
+        row.number,
+        row.scanlator,
+        row.uploaded,
+    )
 }
 
 /** [chapters] with [saved]'s page on its chapter while that is the [nextChapter]. */
@@ -211,11 +257,12 @@ fun pickingChapters(candidates: List<Candidate>, cancel: Boolean) =
         cancel = cancel,
     )
 
-fun boundChapters(chapters: List<SChapter>, changeable: Boolean) =
+fun boundChapters(chapters: List<SChapter>, changeable: Boolean, binding: Binding? = null) =
     Chapters.Bound(
         chapters = withoutOutdatedParts(chapters).map(::chapterRow),
         changeable = changeable,
         note = "No chapters yet.".takeIf { chapters.isEmpty() },
+        binding = binding,
     )
 
 fun pick(candidate: Candidate) =

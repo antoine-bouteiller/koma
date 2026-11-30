@@ -1,5 +1,6 @@
 package app.koma.title
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,8 +14,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -22,15 +27,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.koma.R
+import app.koma.data.DownloadStatus
 import app.koma.ui.PillButton
 import app.koma.ui.TitleFont
 
@@ -100,18 +113,22 @@ fun LazyListScope.chapters(
                 }
             }
             items(chapters.chapters, key = { "chapter-${it.key}" }) { chapter ->
-                Line(
-                    chapter.name,
-                    listOfNotNull(
-                            chapter.date,
-                            chapter.page?.let { "Page ${it + 1}" },
-                            chapter.scanlator?.ifEmpty { null },
-                        )
-                        .joinToString(" • "),
-                    Modifier.clickable(role = Role.Button) { onOpen(chapter) }
-                        .testTag("chapter-${chapter.key}"),
-                    read = chapter.read,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Line(
+                        chapter.name,
+                        listOfNotNull(
+                                chapter.date,
+                                chapter.page?.let { "Page ${it + 1}" },
+                                chapter.scanlator?.ifEmpty { null },
+                            )
+                            .joinToString(" • "),
+                        Modifier.weight(1f)
+                            .clickable(role = Role.Button) { onOpen(chapter) }
+                            .testTag("chapter-${chapter.key}"),
+                        read = chapter.read,
+                    )
+                    if (chapters.binding != null) DownloadAction(chapter, model)
+                }
             }
         }
     }
@@ -141,7 +158,90 @@ private fun ChaptersHeader(chapters: Chapters, model: TitleViewModel) {
                 modifier = Modifier.testTag("chapters-change"),
             )
         }
+        if ((chapters as? Chapters.Bound)?.binding != null) BulkDownload(model)
     }
+}
+
+private val BULK_DOWNLOADS: List<Triple<String, String, Int?>> =
+    listOf(
+        Triple("download-next-10", "Next 10", 10),
+        Triple("download-next-25", "Next 25", 25),
+        Triple("download-next-50", "Next 50", 50),
+        Triple("download-all-unread", "All unread", null),
+    )
+
+/** The header's menu of unread batches to download. */
+@Composable
+private fun BulkDownload(model: TitleViewModel) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { open = true },
+            modifier = Modifier.testTag("chapters-download"),
+        ) {
+            Icon(painterResource(R.drawable.ic_download), contentDescription = "Download chapters")
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            for ((tag, label, count) in BULK_DOWNLOADS) {
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        open = false
+                        model.downloadUnread(count)
+                    },
+                    modifier = Modifier.testTag(tag),
+                )
+            }
+        }
+    }
+}
+
+/** The trailing control of a chapter row: its offline state, and what the user can do with it. */
+@Composable
+private fun DownloadAction(chapter: ChapterRow, model: TitleViewModel) {
+    val tag = "download-${chapter.key}"
+    when (chapter.download) {
+        DownloadStatus.NotDownloaded ->
+            DownloadButton("Download", R.drawable.ic_download, tag) { model.download(chapter) }
+        DownloadStatus.Waiting -> DownloadLabel("Waiting", tag)
+        DownloadStatus.Downloading -> DownloadLabel("Downloading", tag)
+        DownloadStatus.Failed ->
+            DownloadButton("Retry", R.drawable.ic_refresh, tag) { model.retryDownload(chapter) }
+        DownloadStatus.Downloaded -> {
+            DownloadLabel("Downloaded", tag)
+            DownloadButton("Remove", R.drawable.ic_close, "download-remove-${chapter.key}") {
+                model.removeDownload(chapter)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadButton(
+    label: String,
+    @DrawableRes icon: Int,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick,
+        Modifier.semantics { contentDescription = label }.testTag(tag),
+    ) {
+        Icon(painterResource(icon), contentDescription = null)
+    }
+}
+
+@Composable
+private fun DownloadLabel(label: String, tag: String) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier =
+            Modifier.padding(horizontal = 8.dp)
+                .semantics(mergeDescendants = true) { contentDescription = label }
+                .testTag(tag),
+    )
 }
 
 /** A chapter or a source manga: its name over a smaller detail, greyed out once [read]. */

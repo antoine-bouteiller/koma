@@ -91,6 +91,8 @@ class AppHarness : TestRule {
     val scheduled = CopyOnWriteArrayList<AutoUpdate>()
     /** How many times the app asked WorkManager to run the outbox flush. */
     val outboxScheduled = AtomicInteger()
+    /** How many times the app asked WorkManager to run the chapter queue. */
+    val downloadsScheduled = AtomicInteger()
     /** The image URLs the app asked for. */
     val images = CopyOnWriteArrayList<String>()
     var image: suspend (ImageRequest) -> ImageResult = { request ->
@@ -184,6 +186,7 @@ class AppHarness : TestRule {
                 scheduleLibraryUpdate = scheduled::add,
                 scheduleOutbox = { outboxScheduled.incrementAndGet() },
                 work = Dispatchers.Main,
+                scheduleChapterDownloads = { downloadsScheduled.incrementAndGet() },
                 downloadDirectory = folder.root.resolve("downloads"),
             )
         return built
@@ -274,6 +277,13 @@ class AppHarness : TestRule {
         compose.runOnIdle { MainScope().launch { result = runCatching { action() } } }
         awaitIdle()
         return checkNotNull(result).getOrThrow()
+    }
+
+    /**
+     * Starts the chapter queue as [app.koma.ChapterDownloadWorker] does, without waiting for it.
+     */
+    fun startDownloads(): Job = compose.runOnIdle {
+        MainScope().launch { container.runChapterDownloads() }
     }
 
     /** Runs the outbox flush as [app.koma.OutboxWorker] does; false asks for a retry. */

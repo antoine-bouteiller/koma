@@ -80,6 +80,7 @@ fun SettingsView(
             SettingsPage.Theme -> ThemeView(container)
             SettingsPage.Account -> AccountSettings(account, onSignIn, onSignOut)
             SettingsPage.Library -> LibrarySettingsView(container)
+            SettingsPage.Downloads -> DownloadsView(container)
             SettingsPage.Permissions -> PermissionsView(container)
         }
     }
@@ -118,6 +119,16 @@ private fun SettingsRoot(account: Account, onOpen: (SettingsPage) -> Unit) {
                         tag = "settings-library",
                         subtitle = "Automatic updates",
                         onClick = { onOpen(SettingsPage.Library) },
+                    )
+                },
+                GroupRow { shape ->
+                    SettingsRow(
+                        title = "Downloads",
+                        icon = R.drawable.ic_download,
+                        shape = shape,
+                        tag = "settings-downloads",
+                        subtitle = "Queue and automatic downloads",
+                        onClick = { onOpen(SettingsPage.Downloads) },
                     )
                 },
                 GroupRow { shape ->

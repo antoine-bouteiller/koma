@@ -6,6 +6,7 @@ import app.koma.AppContainer
 import app.koma.data.Binding
 import app.koma.data.Candidate
 import app.koma.data.CoverColors
+import app.koma.data.DownloadKey
 import app.koma.data.ListStatus
 import app.koma.data.MediaDetails
 import app.koma.data.MediaRef
@@ -100,6 +101,9 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
                         refreshing = pulled,
                         scanlators = scanlators(read, excluded),
                     )
+            }
+            .combine(container.downloads.entries()) { screen, downloads ->
+                screen.copy(chapters = downloadedChapters(screen.chapters, downloads))
             }
             // Stops watching the store once the screen is gone, as one model is kept per title.
             .stateIn(
@@ -284,7 +288,9 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
             container.sources.chapters(binding, refresh = fetch)
                 ?: return if (pickIfUnavailable) picking(details, cancel = false)
                 else Chapters.Failed
-        return boundChapters(chapters, changeable = container.sources.count > 1).also { bound = it }
+        return boundChapters(chapters, changeable = container.sources.count > 1, binding).also {
+            bound = it
+        }
     }
 
     /** Shows or hides the chapters of [scanlator]. */
@@ -293,6 +299,34 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
             container.sources.showScanlator(ref, scanlator, shown)
         }
     }
+
+    /** Queues [row]'s chapter, whatever its read state. */
+    fun download(row: ChapterRow) = enqueue(listOf(row))
+
+    /** Queues the first [count] unread shown chapters in reading order, or all of them. */
+    fun downloadUnread(count: Int?) = enqueue(downloadTargets(state.value.chapters, count))
+
+    private fun enqueue(rows: List<ChapterRow>) {
+        val shown = state.value
+        val requests = rows.mapNotNull { downloadRequest(shown.chapters, it, shown.title) }
+        if (requests.isEmpty()) return
+        viewModelScope.launch(container.work) { container.downloads.enqueue(requests) }
+    }
+
+    /** Queues [row]'s failed download again. */
+    fun retryDownload(row: ChapterRow) =
+        downloadKey(row)?.let {
+            viewModelScope.launch(container.work) { container.downloads.retry(it) }
+        }
+
+    /** Removes [row]'s offline copy. */
+    fun removeDownload(row: ChapterRow) =
+        downloadKey(row)?.let {
+            viewModelScope.launch(container.work) { container.downloads.remove(it) }
+        }
+
+    private fun downloadKey(row: ChapterRow): DownloadKey? =
+        (state.value.chapters as? Chapters.Bound)?.binding?.let { DownloadKey(it, row.key) }
 
     fun setStatus(status: ListStatus) {
         if (status == state.value.status?.status) return

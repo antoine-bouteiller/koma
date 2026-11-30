@@ -51,7 +51,8 @@ how much reading material Koma fetches or keeps on the device.
 
 ### [CT-1] Title page and selection
 
-Kind: boundary · Anchor: null
+Kind: boundary · Anchor: `app/src/main/kotlin/app/koma/title/ChaptersSection.kt`,
+`app/src/main/kotlin/app/koma/title/TitleViewModel.kt#downloadUnread`
 
 The Chapters header has a bulk download button. Each shown chapter row has a trailing download
 button independent of the row's reader action. The button queues that exact chapter, even if read.
@@ -107,7 +108,8 @@ already held by an open reader. Release those files after that reader no longer 
 
 ### [CT-3] Downloads settings
 
-Kind: config · Anchor: null
+Kind: config · Anchor: `app/src/main/kotlin/app/koma/settings/DownloadsView.kt`,
+`app/src/main/kotlin/app/koma/data/DownloadSettings.kt`
 
 | Setting | Values | Default |
 | --- | --- | --- |

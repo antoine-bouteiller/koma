@@ -5,6 +5,7 @@ enum class SettingsPage(val route: String) {
     Theme("theme"),
     Account("account"),
     Library("library-settings"),
+    Downloads("downloads"),
     Permissions("permissions"),
 }
 
@@ -14,6 +15,7 @@ fun SettingsPage.title(backend: String): String =
         SettingsPage.Theme -> "Theme"
         SettingsPage.Account -> backend
         SettingsPage.Library -> "Library"
+        SettingsPage.Downloads -> "Downloads"
         SettingsPage.Permissions -> "Permissions"
     }
 
