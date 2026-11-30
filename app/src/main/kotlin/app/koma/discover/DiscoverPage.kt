@@ -27,9 +27,9 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import app.koma.AppContainer
 import app.koma.R
+import app.koma.data.DiscoverItem
 import app.koma.data.Feed
 import app.koma.data.Kind
-import app.koma.data.Media
 import app.koma.data.MediaRef
 import app.koma.ui.EmptyState
 import app.koma.ui.LoadingState
@@ -67,7 +67,7 @@ private fun DiscoverPage(
     padding: PaddingValues,
     onTitle: (MediaRef) -> Unit,
     forMe: Boolean = false,
-    load: () -> Flow<PagingData<Media>>,
+    load: () -> Flow<PagingData<DiscoverItem>>,
 ) {
     val discover = container.discover
     val hideAdult by discover.hideAdult.collectAsStateWithLifecycle()
@@ -112,7 +112,7 @@ private fun NoTitles(padding: PaddingValues) {
 
 @Composable
 private fun DiscoverGrid(
-    items: LazyPagingItems<Media>,
+    items: LazyPagingItems<DiscoverItem>,
     images: ImageLoader,
     padding: PaddingValues,
     onTitle: (MediaRef) -> Unit,
@@ -133,9 +133,9 @@ private fun DiscoverGrid(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize().testTag("discover-grid"),
     ) {
-        items(items.itemCount, key = items.itemKey { "${it.ref.backend}:${it.ref.id}" }) { index ->
-            val media = items[index] ?: return@items
-            DiscoverCard(media, images, Modifier.fillMaxWidth(), onTitle)
+        items(items.itemCount, key = items.itemKey(DiscoverItem::key)) { index ->
+            val item = items[index] ?: return@items
+            DiscoverCard(item.media, images, Modifier.fillMaxWidth(), onTitle)
         }
         when (items.loadState.append) {
             LoadState.Loading ->

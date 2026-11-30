@@ -1,9 +1,11 @@
 package app.koma.discover
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -244,7 +246,7 @@ class DiscoverTest {
         app.network.answer(
             "$TOP&page=2",
             200,
-            page(card(200, "Another Title"), card(201, "Last Title")),
+            page(card(119, "Title 119"), card(201, "Last Title")),
         )
         app.network.answer(POPULAR, 200, page(card(300, "One Popular Title")))
         openDiscover()
@@ -259,6 +261,7 @@ class DiscoverTest {
         app.awaitIdle()
         app.node("discover-grid").performScrollToIndex(21)
         app.node("discover-card-201").assertTextContains("Last Title")
+        app.compose.onAllNodesWithTag("discover-card-119").assertCountEquals(2)
         val appended = app.network.requested(TOP).filter { params(it, "page") != listOf("1") }
         assertEquals(1, appended.size)
         assertEquals(listOf("2"), params(appended.single(), "page"))

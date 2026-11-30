@@ -2,6 +2,7 @@ package app.koma.data
 
 import androidx.paging.PagingData
 import androidx.paging.testing.asSnapshot
+import app.cash.sqldelight.db.QueryResult
 import app.koma.testing.FakeBackend
 import app.koma.testing.MemoryPreferenceStore
 import java.io.IOException
@@ -105,21 +106,15 @@ class DiscoverRepositoryTest {
         }
 
     @Test
-    fun `a cached page answers only the same feed, page, kinds and adult setting`() = runTest {
+    fun `a cached preview answers only the same feed kinds and adult setting`() = runTest {
         fake.onDiscover = { feed, _, page -> paged("${feed.name}$page") }
-        suspend fun everyVariantFetches(): List<Paged<Media>?> =
-            listOf(
-                discover.preview(Feed.Top, setOf(Kind.Manga, Kind.Manhwa)),
-                discover.preview(Feed.Popular, setOf(Kind.Manga, Kind.Manhwa)),
-                discover.preview(Feed.Top, setOf(Kind.Manga)),
-                discover.preview(Feed.Top, null),
-            )
         discover.preview(Feed.Top, setOf(Kind.Manga, Kind.Manhwa))
-        // Same kinds in another order are the same page.
         discover.preview(Feed.Top, setOf(Kind.Manhwa, Kind.Manga))
         assertEquals(1, discoverCalls().size)
 
-        everyVariantFetches()
+        discover.preview(Feed.Popular, setOf(Kind.Manga, Kind.Manhwa))
+        discover.preview(Feed.Top, setOf(Kind.Manga))
+        discover.preview(Feed.Top, null)
         assertEquals(1 + 3, discoverCalls().size)
 
         discover.setHideAdult(false)
@@ -162,6 +157,19 @@ class DiscoverRepositoryTest {
         discover.search("berserk", null).asSnapshot()
         assertEquals(3, discoverCalls().size)
         assertEquals(2, fake.calls.count { it.startsWith("search(") })
+        val cached =
+            driver
+                .executeQuery(
+                    null,
+                    "SELECT count(*) FROM cache",
+                    { cursor ->
+                        cursor.next()
+                        QueryResult.Value(cursor.getLong(0))
+                    },
+                    0,
+                )
+                .value
+        assertEquals(0L, cached)
 
         // A restart while offline finds nothing to restore.
         offline = true
@@ -194,7 +202,7 @@ class DiscoverRepositoryTest {
         assertNull(late.await())
         assertNull(discover.preview(Feed.ForMe, null))
         assertEquals(1, discoverCalls().size)
-        assertEquals(emptyList<Media>(), discover.feed(Feed.ForMe, null).asSnapshot())
+        assertEquals(emptyList<DiscoverItem>(), discover.feed(Feed.ForMe, null).asSnapshot())
         assertEquals(1, discoverCalls().size)
     }
 
@@ -222,7 +230,7 @@ class DiscoverRepositoryTest {
 
             val loaded = discover.feed(Feed.Top, setOf(Kind.Manhwa)).asSnapshot { scrollTo(2) }
 
-            assertEquals(listOf("a", "b", "c"), loaded.map { it.ref.id })
+            assertEquals(listOf("a", "b", "c"), loaded.map { it.media.ref.id })
             assertEquals(
                 listOf(
                     "discover(Top, [Manhwa], adult=false, 1)",
@@ -235,16 +243,19 @@ class DiscoverRepositoryTest {
     @Test
     fun `an open for me list drops loaded titles when the session ends`() = runTest {
         fake.onDiscover = { _, _, _ -> paged("recommendation") }
-        val pages = mutableListOf<PagingData<Media>>()
+        val pages = mutableListOf<PagingData<DiscoverItem>>()
         backgroundScope.launch { discover.feed(Feed.ForMe, null).collect { pages += it } }
         runCurrent()
-        assertEquals(listOf(title("recommendation")), flowOf(pages.last()).asSnapshot())
+        assertEquals(
+            listOf(title("recommendation")),
+            flowOf(pages.last()).asSnapshot().map(DiscoverItem::media),
+        )
 
         store.clearUserData()
         fake.signOut()
         runCurrent()
         assertEquals(2, pages.size)
-        assertEquals(emptyList<Media>(), flowOf(pages.last()).asSnapshot())
+        assertEquals(emptyList<DiscoverItem>(), flowOf(pages.last()).asSnapshot())
         assertEquals(1, discoverCalls().size)
     }
 
@@ -265,11 +276,11 @@ class DiscoverRepositoryTest {
                 )
                 assertEquals(
                     listOf(title("catalog-work")),
-                    repository.feed(Feed.Top, null).asSnapshot(),
+                    repository.feed(Feed.Top, null).asSnapshot().map(DiscoverItem::media),
                 )
                 assertEquals(
                     listOf(title("catalog-work")),
-                    repository.search("title", null).asSnapshot(),
+                    repository.search("title", null).asSnapshot().map(DiscoverItem::media),
                 )
             }
     }
@@ -288,7 +299,7 @@ class DiscoverRepositoryTest {
                     repeat(12) { scrollTo(0) }
                 }
 
-            assertEquals("p1-0", loaded.first().ref.id)
+            assertEquals("p1-0", loaded.first().media.ref.id)
             assertTrue("${loaded.size} items held", loaded.size <= 120)
         }
 
@@ -301,7 +312,7 @@ class DiscoverRepositoryTest {
 
             val loaded = discover.search("berserk", setOf(Kind.Manga)).asSnapshot { scrollTo(1) }
 
-            assertEquals(listOf("a", "b"), loaded.map { it.ref.id })
+            assertEquals(listOf("a", "b"), loaded.map { it.media.ref.id })
             assertEquals(
                 listOf(
                     "search(berserk, [Manga], adult=false, 1)",

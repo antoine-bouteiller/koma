@@ -28,13 +28,15 @@ private const val PAGE_SIZE = 20
 private const val MAX_ITEMS = 5 * PAGE_SIZE
 
 /** Who may see For Me: it changes at every sign-in and sign-out. */
-data class RecommendationSession(val signedIn: Boolean, val generation: Int)
+internal data class RecommendationSession(val signedIn: Boolean, val generation: Int)
+
+internal data class DiscoverItem(val key: String, val media: Media)
 
 /**
  * What Discover shows: feed previews and lists, and search. Every request sends the adult setting.
  * Public feed pages are cached for offline use; For Me and search never are.
  */
-class DiscoverRepository(
+internal class DiscoverRepository(
     private val store: Store,
     private val backend: Backend,
     private val preferences: PreferenceStore,
@@ -75,7 +77,7 @@ class DiscoverRepository(
      * The pages of [feed]; starts over when the adult setting or, for For Me, the session changes.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun feed(feed: Feed, kinds: Set<Kind>?): Flow<PagingData<Media>> =
+    fun feed(feed: Feed, kinds: Set<Kind>?): Flow<PagingData<DiscoverItem>> =
         combine(hiding, if (feed == Feed.ForMe) session else flowOf(null), ::Pair).flatMapLatest {
             (hideAdult, account) ->
             val filters = Filters(kinds, !hideAdult)
@@ -88,12 +90,12 @@ class DiscoverRepository(
 
     /** Results are not cached. Starts over when the adult setting changes. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun search(query: String, kinds: Set<Kind>?): Flow<PagingData<Media>> =
+    fun search(query: String, kinds: Set<Kind>?): Flow<PagingData<DiscoverItem>> =
         hiding.flatMapLatest { adult ->
             pager { page -> backend.search(query, Filters(kinds, !adult), page) }
         }
 
-    private fun pager(load: suspend (Int) -> Paged<Media>?): Flow<PagingData<Media>> =
+    private fun pager(load: suspend (Int) -> Paged<Media>?): Flow<PagingData<DiscoverItem>> =
         Pager(
                 PagingConfig(
                     pageSize = PAGE_SIZE,
@@ -104,16 +106,21 @@ class DiscoverRepository(
                 ),
                 initialKey = 1,
             ) {
-                object : PagingSource<Int, Media>() {
-                    override fun getRefreshKey(state: PagingState<Int, Media>): Int? = null
+                object : PagingSource<Int, DiscoverItem>() {
+                    override fun getRefreshKey(state: PagingState<Int, DiscoverItem>): Int? = null
 
-                    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Media> =
+                    override suspend fun load(
+                        params: LoadParams<Int>
+                    ): LoadResult<Int, DiscoverItem> =
                         withContext(work) {
                             val page = params.key ?: 1
                             try {
                                 val loaded = load(page) ?: Paged(emptyList(), false)
                                 LoadResult.Page(
-                                    loaded.items,
+                                    data =
+                                        loaded.items.mapIndexed { index, media ->
+                                            DiscoverItem("$page:$index", media)
+                                        },
                                     prevKey = if (page > 1) page - 1 else null,
                                     nextKey = if (loaded.hasNext) page + 1 else null,
                                 )
