@@ -414,7 +414,20 @@ class DiscoverTest {
         assertEquals(listOf("manhwa"), params(appended.single(), "type"))
 
         app.back()
-        app.node("discover-row-top").performScrollToNode(hasTestTag("discover-show-more-top"))
+        val row = app.node("discover-row-top")
+        row.performScrollToNode(hasTestTag("discover-show-more-top"))
+        val rowBounds = row.getUnclippedBoundsInRoot()
+        val more = app.node("discover-show-more-top").getUnclippedBoundsInRoot()
+        assertTrue((more.top + more.bottom) - (rowBounds.top + rowBounds.bottom) in (-1).dp..1.dp)
+        val label =
+            app.compose
+                .onNodeWithText("Show more", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        val arrow =
+            app.compose
+                .onNodeWithTag("discover-show-more-arrow-top", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        assertTrue(arrow.left >= label.right)
         app.tap("discover-show-more-top")
         app.has("discover-card-100")
     }

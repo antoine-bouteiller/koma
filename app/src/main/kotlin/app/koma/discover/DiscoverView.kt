@@ -293,6 +293,7 @@ private fun FeedShelf(
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
             userScrollEnabled = page != null,
             modifier =
                 Modifier.fillMaxWidth()
@@ -309,12 +310,21 @@ private fun FeedShelf(
                 }
                 if (page.hasNext) {
                     item {
-                        Card(
+                        TextButton(
                             onClick = onOpen,
                             modifier =
                                 Modifier.width(CardWidth).testTag("discover-show-more-${feed.tag}"),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
                         ) {
-                            Text("Show more", Modifier.padding(16.dp))
+                            Text("Show more")
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_forward),
+                                contentDescription = null,
+                                modifier =
+                                    Modifier.padding(start = 4.dp)
+                                        .size(18.dp)
+                                        .testTag("discover-show-more-arrow-${feed.tag}"),
+                            )
                         }
                     }
                 }
