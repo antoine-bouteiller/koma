@@ -33,7 +33,9 @@ import java.time.DateTimeException
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -588,8 +590,16 @@ class MangaBakaBackend(
 
     private suspend fun forMe(filters: Filters, page: Int): Paged<Media> = readable {
         val url = "$API/v1/my/series/recommendations".toHttpUrl().newBuilder().paged(filters, page)
+        currentCoroutineContext().ensureActive()
+        val session = auth.requireSession()
         val reply =
-            auth.get(url.build().toString(), RecommendationsReply.serializer(), retryLimited = true)
+            auth.getRecommendationPage(
+                url.build().toString(),
+                RecommendationsReply.serializer(),
+                session,
+            )
+        currentCoroutineContext().ensureActive()
+        auth.requireSession(session)
         if (reply.coldStart) return@readable Paged(emptyList(), false)
         val found = media(reply.results.map { ref(it.id) }).associateBy { it.ref }
         Paged(reply.results.mapNotNull { found[ref(it.id)] }, reply.pagination.next != null)

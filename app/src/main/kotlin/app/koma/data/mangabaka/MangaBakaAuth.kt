@@ -189,13 +189,21 @@ class MangaBakaAuth(
     }
 
     /** A GET with the access token, refreshed when it has expired or the API refuses it. */
-    suspend fun <T> get(url: String, body: DeserializationStrategy<T>): T = get(url, body, false)
+    suspend fun <T> get(url: String, body: DeserializationStrategy<T>): T =
+        json.decodeFromString(body, authorized(Request.Builder().url(url)))
 
-    internal suspend fun <T> get(
+    internal fun requireSession(expected: Int? = null): Int =
+        synchronized(lock) {
+            val session = expected ?: generation
+            tokensFor(session)
+            session
+        }
+
+    internal suspend fun <T> getRecommendationPage(
         url: String,
         body: DeserializationStrategy<T>,
-        retryLimited: Boolean,
-    ): T = json.decodeFromString(body, authorized(Request.Builder().url(url), retryLimited))
+        session: Int,
+    ): T = json.decodeFromString(body, authorized(Request.Builder().url(url), session))
 
     /** A write with [body] as JSON, refreshed as for [get]. A reply that is not 2xx throws. */
     suspend fun send(method: String, url: String, body: String) {
@@ -214,12 +222,13 @@ class MangaBakaAuth(
 
     private suspend fun authorized(
         request: Request.Builder,
-        retryLimited: Boolean = false,
+        recommendationSession: Int? = null,
         failure: (Int) -> IOException = ::HttpException,
     ): String {
         val (initial, session) =
             synchronized(lock) {
-                (current.value ?: throw SignedOutException()) to generation
+                val session = recommendationSession ?: generation
+                tokensFor(session) to session
             }
         var tokens = initial
         if (tokens.expiresAt in 1..clock.millis()) tokens = refresh(tokens, session)
@@ -228,7 +237,7 @@ class MangaBakaAuth(
             tokens = refresh(tokens, session)
             reply = request(request, tokens)
         }
-        if (reply.first == 429 && retryLimited) {
+        if (reply.first == 429 && recommendationSession != null) {
             val wait = retryAfterMillis(reply.third, clock)
             if (wait != null) {
                 delay(wait)

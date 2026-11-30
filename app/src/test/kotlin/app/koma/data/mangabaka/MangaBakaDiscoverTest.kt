@@ -8,6 +8,7 @@ import app.koma.data.Kind
 import app.koma.data.Media
 import app.koma.data.MediaRef
 import app.koma.data.Paged
+import app.koma.data.SignedOutException
 import app.koma.data.httpClient
 import app.koma.testing.BATCH
 import app.koma.testing.FakeBrowser
@@ -17,6 +18,7 @@ import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -228,6 +230,28 @@ class MangaBakaDiscoverTest {
         val lookup = network.requests.first { it.url.startsWith(BATCH) }
         assertNull(lookup.headers["Authorization"])
     }
+
+    @Test
+    fun `a recommendation reply received after sign-out does not start its catalog lookup`() =
+        runTest {
+            val issuer = "https://mangabaka.org/auth"
+            network.answer(
+                "$issuer/.well-known/openid-configuration",
+                200,
+                """{"issuer":"$issuer","authorization_endpoint":"$issuer/authorize","token_endpoint":"$issuer/token"}""",
+            )
+            network.answer(RECOMMENDATIONS, 200, recommendations(32))
+            network.answer(BATCH, 200, batchReply(rated(32, 66)))
+            network.whileInFlight = { request ->
+                if (request.url.startsWith(RECOMMENDATIONS)) runBlocking { backend.signOut() }
+            }
+
+            try {
+                backend.discover(Feed.ForMe, Filters(), 1)
+                fail("The originating session ended.")
+            } catch (_: SignedOutException) {}
+            assertTrue(network.requested(BATCH).isEmpty())
+        }
 
     @Test
     fun `for me omits a recommendation the batch does not return`() = runTest {
