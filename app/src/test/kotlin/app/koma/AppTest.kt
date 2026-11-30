@@ -28,7 +28,7 @@ class AppTest {
         app.tap("tab-discover")
         app.selected("tab-discover")
         app.text("title-discover", "Discover")
-        app.has("discover-search")
+        app.has("discover-toggle-search")
         app.tap("tab-settings")
         app.selected("tab-settings")
         app.text("title-settings", "Settings")

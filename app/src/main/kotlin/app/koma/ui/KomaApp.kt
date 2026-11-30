@@ -478,8 +478,10 @@ private fun ScreenFrame(
     content: @Composable () -> Unit,
 ) {
     val backdrop = remember { HeaderBackdrop() }
-    // A scroll coming into view may sit at its top, where it could never bring the bars back.
-    LaunchedEffect(backdrop, bars) { snapshotFlow { backdrop.tracked }.collect { bars.show() } }
+    // A new scroll or accessory must show the bars without waiting for a gesture.
+    LaunchedEffect(backdrop, bars) {
+        snapshotFlow { backdrop.tracked to backdrop.accessory }.collect { bars.show() }
+    }
     val app = MaterialTheme.colorScheme
     val colors = backdrop.colors ?: app
     MaterialTheme(colorScheme = colors, motionScheme = MaterialTheme.motionScheme) {

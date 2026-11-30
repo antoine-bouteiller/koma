@@ -1,16 +1,24 @@
 package app.koma.discover
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.TextLayoutResult
 import app.koma.data.Feed
 import app.koma.data.Kind
 import app.koma.data.Paged
@@ -25,6 +33,7 @@ import java.io.IOException
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.CompletableDeferred
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -47,6 +56,84 @@ private val ADULT_RATINGS = listOf("erotica", "pornographic")
 @Config(qualifiers = "w420dp-h820dp")
 class DiscoverTest {
     @get:Rule val app = AppHarness()
+
+    @Test
+    fun `Discover header icons reveal search and filters only on demand`() {
+        listOf(TRENDING, TOP, POPULAR).forEachIndexed { index, feed ->
+            app.network.answer(feed, 200, page(card(index + 1, "Card $index")))
+        }
+        openDiscover()
+        app.missing("discover-search")
+        app.missing("discover-kind-manhwa")
+        val title = app.node("title-discover").getUnclippedBoundsInRoot()
+        for (action in listOf("discover-toggle-filters", "discover-toggle-search")) {
+            val bounds = app.node(action).getUnclippedBoundsInRoot()
+            assertTrue(
+                bounds.left >= title.right && bounds.top < title.bottom && bounds.bottom > title.top
+            )
+        }
+
+        app.tap("discover-toggle-filters")
+        app.node("discover-kind-manhwa").assertIsDisplayed()
+        app.missing("discover-search")
+        app.tap("discover-toggle-search")
+        app.node("discover-search").assertIsDisplayed()
+        app.missing("discover-kind-manhwa")
+        app.tap("discover-toggle-search")
+        app.missing("discover-search")
+
+        app.node("discover-feed-rows").performTouchInput { swipeUp() }
+        app.tap("discover-toggle-filters")
+        app.node("discover-kind-manhwa").assertIsDisplayed()
+    }
+
+    @Test
+    fun `long Discover card titles are ellipsized on one line`() {
+        val title = "A very long Discover title that cannot fit on a single card"
+        app.network.answer(TRENDING, 200, page(card(1, title)))
+        openDiscover()
+        val layouts = mutableListOf<TextLayoutResult>()
+        app.compose.onNodeWithText(title, useUnmergedTree = true).performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult
+        ) {
+            it(layouts)
+        }
+        assertEquals(1, layouts.single().lineCount)
+        assertTrue(layouts.single().isLineEllipsized(0))
+    }
+
+    @Test
+    @Config(qualifiers = "w420dp-h1500dp")
+    fun `feed rows stay in place while public feeds and slower recommendations load`() {
+        val replies = Feed.entries.associateWith { CompletableDeferred<Unit>() }
+        val rows = listOf("for-me", "trending", "top", "popular")
+        app.backend =
+            FakeBackend().apply {
+                val titles = Feed.entries.associateWith { add(it.name, it.name) }
+                onDiscover = { feed, _, _ ->
+                    replies.getValue(feed).await()
+                    Paged(media(listOf(titles.getValue(feed))), false)
+                }
+            }
+        openDiscover()
+        rows.forEach { app.has("discover-loading-$it") }
+        fun rowBounds() = rows.map {
+            app.node("discover-feed-$it").getUnclippedBoundsInRoot()
+        }
+        val initialBounds = rowBounds()
+
+        app.compose.runOnIdle {
+            replies.filterKeys { it != Feed.ForMe }.values.forEach { it.complete(Unit) }
+        }
+        app.has("discover-card-Trending")
+        app.has("discover-loading-for-me")
+        assertEquals(initialBounds, rowBounds())
+
+        app.compose.runOnIdle { replies.getValue(Feed.ForMe).complete(Unit) }
+        app.has("discover-card-ForMe")
+        app.missing("discover-loading-for-me")
+        assertEquals(initialBounds, rowBounds())
+    }
 
     @Test
     @Config(qualifiers = "w420dp-h1500dp")
@@ -83,6 +170,7 @@ class DiscoverTest {
         app.text("discover-title-popular", "Popular")
         app.node("discover-card-1").assertTextContains("4.2")
 
+        app.tap("discover-toggle-filters")
         app.tap("discover-kind-manhwa")
         val requests =
             app.network.requests.filter { it.url.startsWith(SEARCH) || it.url.startsWith(FOR_ME) }
@@ -136,6 +224,7 @@ class DiscoverTest {
             }
         openDiscover()
         app.missing("discover-feed-for-me")
+        app.tap("discover-toggle-filters")
         app.tap("discover-kind-manhwa")
         assertEquals(
             listOf("discover-card-shelf:b", "discover-card-shelf:a"),
@@ -175,6 +264,7 @@ class DiscoverTest {
         openDiscover()
         app.missing("discover-feed-for-me")
         app.has("discover-card-public")
+        app.tap("discover-toggle-filters")
         for (kind in listOf("manga", "manhwa")) {
             app.tap("discover-kind-$kind")
             app.missing("discover-feed-for-me")
@@ -250,6 +340,7 @@ class DiscoverTest {
         )
         app.network.answer(POPULAR, 200, page(card(300, "One Popular Title")))
         openDiscover()
+        app.tap("discover-toggle-filters")
         app.tap("discover-kind-manhwa")
         app.has("discover-card-300")
         app.missing("discover-show-more-popular")
@@ -288,7 +379,9 @@ class DiscoverTest {
         )
         app.network.answer("$search&page=2", 200, page(card(200, "Later Match")))
         openDiscover()
+        app.tap("discover-toggle-filters")
         app.tap("discover-kind-manhwa")
+        app.tap("discover-toggle-search")
         val field = app.node("discover-search")
         field.performTextInput("berserk")
         app.awaitIdle()
@@ -333,6 +426,7 @@ class DiscoverTest {
         app.network.answer(search, 200, page(card(4, "Unfiltered Search Card")))
         openDiscover()
         app.has("discover-card-1")
+        app.tap("discover-toggle-search")
         val field = app.node("discover-search")
         field.performTextInput("berserk")
         field.performImeAction()

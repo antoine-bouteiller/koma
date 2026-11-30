@@ -48,6 +48,9 @@ internal class DiscoverRepository(
     /** On by default; stays on the device across sign-outs. */
     val hideAdult: StateFlow<Boolean> = hiding.asStateFlow()
 
+    val currentSession: RecommendationSession
+        get() = RecommendationSession(backend.sessions.value.signedIn, store.generation)
+
     /** Changes when For Me's replies must be dropped and asked for again. */
     val session: Flow<RecommendationSession> =
         combine(backend.sessions, store.generations) { session, generation ->

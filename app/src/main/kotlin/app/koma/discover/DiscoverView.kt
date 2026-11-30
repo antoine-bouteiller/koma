@@ -3,6 +3,7 @@ package app.koma.discover
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,10 +11,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -32,25 +35,32 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.koma.AppContainer
+import app.koma.R
 import app.koma.data.DiscoverRepository
 import app.koma.data.Feed
 import app.koma.data.Kind
 import app.koma.data.Media
 import app.koma.data.MediaRef
 import app.koma.data.Paged
+import app.koma.ui.GlassIconButton
+import app.koma.ui.HeaderAction
 import app.koma.ui.TrackHeaderBackdrop
 import app.koma.ui.headerAccessory
 import coil3.ImageLoader
@@ -71,6 +81,12 @@ private val Feed.tag: String
 
 private val feeds = listOf(Feed.ForMe, Feed.Trending, Feed.Top, Feed.Popular)
 private val kinds = listOf(Kind.Manga, Kind.Manhwa, Kind.Manhua)
+private val CardWidth = 120.dp
+
+private enum class DiscoverPanel {
+    Search,
+    Filters,
+}
 
 private sealed interface Preview {
     data object Loading : Preview
@@ -102,16 +118,46 @@ internal fun DiscoverView(
     val discover = container.discover
     val model = viewModel { DiscoverViewModel(discover) }
     val hideAdult by discover.hideAdult.collectAsStateWithLifecycle()
-    val recommendationSession by discover.session.collectAsStateWithLifecycle(null)
+    val recommendationSession by
+        discover.session.collectAsStateWithLifecycle(discover.currentSession)
     var selected by rememberSaveable { mutableStateOf(emptyList<Kind>()) }
+    var panel by rememberSaveable { mutableStateOf<DiscoverPanel?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
     val selection = selected.takeIf { it.isNotEmpty() }?.toSet()
-    val accessory = headerAccessory {
-        DiscoverHeader(
-            selected,
-            onKind = { selected = if (it in selected) selected - it else selected + it },
-            onSearch = { onSearch(it, selection) },
+    HeaderAction {
+        GlassIconButton(
+            R.drawable.ic_filter_list,
+            contentDescription =
+                if (panel == DiscoverPanel.Filters) "Hide filters" else "Show filters",
+            onClick = { panel = DiscoverPanel.Filters.takeUnless { it == panel } },
+            modifier = Modifier.testTag("discover-toggle-filters"),
+        )
+        GlassIconButton(
+            R.drawable.ic_search,
+            contentDescription =
+                if (panel == DiscoverPanel.Search) "Hide search" else "Show search",
+            onClick = { panel = DiscoverPanel.Search.takeUnless { it == panel } },
+            modifier = Modifier.testTag("discover-toggle-search"),
         )
     }
+    val accessory =
+        when (panel) {
+            DiscoverPanel.Search ->
+                headerAccessory {
+                    DiscoverSearchField(
+                        query,
+                        onQueryChange = { query = it },
+                        onSearch = { onSearch(it, selection) },
+                    )
+                }
+            DiscoverPanel.Filters ->
+                headerAccessory {
+                    DiscoverKindFilters(selected) {
+                        selected = if (it in selected) selected - it else selected + it
+                    }
+                }
+            null -> 0.dp
+        }
     val scroll = rememberScrollState()
     TrackHeaderBackdrop(scroll)
     Column(
@@ -143,12 +189,11 @@ internal fun DiscoverView(
 }
 
 @Composable
-private fun DiscoverHeader(
-    selected: List<Kind>,
-    onKind: (Kind) -> Unit,
+private fun DiscoverSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
     onSearch: (String) -> Unit,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     fun submit() {
         val title = query.trim()
@@ -157,28 +202,30 @@ private fun DiscoverHeader(
             onSearch(title)
         }
     }
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            label = { Text("Search titles") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { submit() }),
-            trailingIcon = {
-                TextButton(onClick = ::submit, enabled = query.isNotBlank()) { Text("Search") }
-            },
-            modifier = Modifier.fillMaxWidth().testTag("discover-search"),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (kind in kinds) {
-                FilterChip(
-                    selected = kind in selected,
-                    onClick = { onKind(kind) },
-                    label = { Text(kind.name) },
-                    modifier = Modifier.testTag("discover-kind-${kind.name.lowercase()}"),
-                )
-            }
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        label = { Text("Search titles") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { submit() }),
+        trailingIcon = {
+            TextButton(onClick = ::submit, enabled = query.isNotBlank()) { Text("Search") }
+        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("discover-search"),
+    )
+}
+
+@Composable
+private fun DiscoverKindFilters(selected: List<Kind>, onKind: (Kind) -> Unit) {
+    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (kind in kinds) {
+            FilterChip(
+                selected = kind in selected,
+                onClick = { onKind(kind) },
+                label = { Text(kind.name) },
+                modifier = Modifier.testTag("discover-kind-${kind.name.lowercase()}"),
+            )
         }
     }
 }
@@ -194,10 +241,12 @@ private fun FeedRow(
 ) {
     var preview by remember { mutableStateOf<Preview>(Preview.Loading) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(attempt) { preview = model.preview(feed, kinds) }
+    LaunchedEffect(attempt) {
+        preview = Preview.Loading
+        preview = model.preview(feed, kinds)
+    }
     when (val current = preview) {
-        Preview.Hidden,
-        Preview.Loading -> Unit
+        Preview.Hidden -> Unit
         Preview.Failed ->
             TextButton(
                 onClick = { attempt++ },
@@ -206,39 +255,63 @@ private fun FeedRow(
             ) {
                 Text("Retry ${feed.discoverTitle}")
             }
-        is Preview.Ready ->
-            Column(Modifier.testTag("discover-feed-${feed.tag}")) {
-                Text(
-                    feed.discoverTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier =
-                        Modifier.clickable(onClick = onOpen)
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .semantics { heading() }
-                            .testTag("discover-title-${feed.tag}"),
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("discover-row-${feed.tag}"),
-                ) {
-                    items(current.page.items) { media ->
-                        DiscoverCard(media, images, Modifier.width(120.dp), onTitle)
+        Preview.Loading -> FeedShelf(feed, null, images, onOpen, onTitle)
+        is Preview.Ready -> FeedShelf(feed, current.page, images, onOpen, onTitle)
+    }
+}
+
+@Composable
+private fun FeedShelf(
+    feed: Feed,
+    page: Paged<Media>?,
+    images: ImageLoader,
+    onOpen: () -> Unit,
+    onTitle: (MediaRef) -> Unit,
+) {
+    Column(Modifier.testTag("discover-feed-${feed.tag}")) {
+        val action = if (page == null) Modifier else Modifier.clickable(onClick = onOpen)
+        Text(
+            feed.discoverTitle,
+            style = MaterialTheme.typography.titleLarge,
+            modifier =
+                action
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .semantics {
+                        heading()
+                        if (page == null) stateDescription = "Loading"
                     }
-                    if (current.page.hasNext) {
-                        item {
-                            Card(
-                                onClick = onOpen,
-                                modifier =
-                                    Modifier.width(120.dp)
-                                        .testTag("discover-show-more-${feed.tag}"),
-                            ) {
-                                Text("Show more", Modifier.padding(16.dp))
-                            }
+                    .testTag("discover-title-${feed.tag}"),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            userScrollEnabled = page != null,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .testTag(
+                        if (page == null) "discover-loading-${feed.tag}"
+                        else "discover-row-${feed.tag}"
+                    ),
+        ) {
+            if (page == null) {
+                items(3) { Card(Modifier.width(CardWidth)) { DiscoverCardContent(null, images) } }
+            } else {
+                items(page.items) { media ->
+                    DiscoverCard(media, images, Modifier.width(CardWidth), onTitle)
+                }
+                if (page.hasNext) {
+                    item {
+                        Card(
+                            onClick = onOpen,
+                            modifier =
+                                Modifier.width(CardWidth).testTag("discover-show-more-${feed.tag}"),
+                        ) {
+                            Text("Show more", Modifier.padding(16.dp))
                         }
                     }
                 }
             }
+        }
     }
 }
 
@@ -253,24 +326,51 @@ internal fun DiscoverCard(
         onClick = { onTitle(media.ref) },
         modifier = modifier.testTag("discover-card-${media.ref.id}"),
     ) {
+        DiscoverCardContent(media, images)
+    }
+}
+
+@Composable
+private fun DiscoverCardContent(media: Media?, images: ImageLoader) {
+    val cover =
+        Modifier.fillMaxWidth()
+            .aspectRatio(2f / 3f)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+    if (media == null) {
+        Box(cover)
+    } else {
         AsyncImage(
             model = media.cover,
             imageLoader = images,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .aspectRatio(2f / 3f)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            modifier = cover,
         )
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Text(
-                media.title,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
+    }
+    Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+        CardLine(media?.title, MaterialTheme.typography.bodyMedium, 72.dp)
+        CardLine(
+            media?.let { it.score?.toString() ?: "Unrated" },
+            MaterialTheme.typography.labelMedium,
+            28.dp,
+        )
+    }
+}
+
+@Composable
+private fun CardLine(text: String?, style: TextStyle, skeletonWidth: Dp) {
+    if (text == null) {
+        Box(contentAlignment = Alignment.CenterStart) {
+            Text("", style = style)
+            Box(
+                Modifier.size(skeletonWidth, 8.dp)
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainerHighest,
+                        RoundedCornerShape(4.dp),
+                    )
             )
-            Text(media.score?.toString() ?: "Unrated", style = MaterialTheme.typography.labelMedium)
         }
+    } else {
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
     }
 }
