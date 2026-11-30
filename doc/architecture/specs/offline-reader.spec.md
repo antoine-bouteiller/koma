@@ -40,7 +40,7 @@ how much reading material Koma fetches or keeps on the device.
 ## Outcome
 
 - `[SO-1]` A user can queue one chapter or an unread batch from the title page and later open a
-  completed chapter without a network. — demonstrated by `[VC-1]`, `[VC-2]`, `[VC-8]`
+  completed chapter without a network. — demonstrated by `[VC-1]`, `[VC-2]`, `[VC-8]`, `[VC-11]`
 - ~~`[SO-2]` Completed copies appeared in the Downloads queue.~~
 - `[SO-2.1]` Settings → Downloads manages unfinished jobs. The Downloaded chapters page lists
   completed copies by title and lets the user remove them. — demonstrated by `[VC-3.1]`, `[VC-4]`,
@@ -56,12 +56,18 @@ how much reading material Koma fetches or keeps on the device.
 
 ~~Chapter rows showed text status and a separate Remove button.~~
 
-### [CT-1.1] Title page and selection
+### ~~[CT-1.1] Title page and selection~~
 
-Kind: boundary · Anchor: `app/src/main/kotlin/app/koma/title/ChaptersSection.kt`,
+~~The batch download button sat in the Chapters section.~~
+
+### [CT-1.2] Title page and selection
+
+Kind: boundary · Anchor: `app/src/main/kotlin/app/koma/title/TitleView.kt`,
+`app/src/main/kotlin/app/koma/title/ChaptersSection.kt`,
 `app/src/main/kotlin/app/koma/title/TitleViewModel.kt#downloadUnread`
 
-The Chapters header has a bulk download button. Each shown chapter row has a trailing download
+The title screen header has a batch download button beside the scanlator filter. It remains
+available on a bound title with no scanlators. Each shown chapter row has a trailing download
 control independent of the row's reader action. The circled arrow queues that exact chapter, even
 if read. Waiting shows a circular indicator and an arrow. The active download animates a wavy
 indicator around the arrow. A completed copy shows the filled check circle. Tapping it opens a
@@ -160,7 +166,7 @@ New means newly added to an already stored source list, not the initial list fro
 Use the existing discovery rules (`doc/architecture/specs/sources/sources.spec.md` `[CT-22.3]`) for
 library updates and title refreshes rather than polling. Persist automatic queue additions with the
 new chapter records so an interrupted refresh cannot lose them. Apply the same visibility and
-deduplication rules as `[CT-1.1]`. Automatic requests do not retry failed entries. Use the existing
+deduplication rules as `[CT-1.2]`. Automatic requests do not retry failed entries. Use the existing
 last-page event (`doc/architecture/specs/reader.spec.md` `[CT-6.4]`) and the progress overlay after
 local completion, without waiting for the tracker. Tracker edits, skipped chapters becoming read,
 and page preloading do not trigger deletion or read-ahead. Closing the reader does not cancel a
@@ -227,6 +233,9 @@ separate. When Android hides notifications, the in-app queue and update dialog s
 - `[VC-10]` With completed copies from two titles, the queue contains neither title's copies.
   Open Downloaded chapters. The copies are grouped by title. Removing one makes only that copy
   unavailable, even when its chapter is no longer listed. — demonstrates `[SO-2.1]`
+- `[VC-11]` Open a bound title with scanlators. The batch menu button is in the same header row as
+  the scanlator filter. Open a bound title without scanlators. The batch menu still works.
+  — demonstrates `[SO-1]`
 
 ## Caveats
 

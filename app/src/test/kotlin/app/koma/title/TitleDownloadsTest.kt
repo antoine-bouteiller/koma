@@ -1,6 +1,7 @@
 package app.koma.title
 
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
@@ -55,7 +56,7 @@ class TitleDownloadsTest {
     @get:Rule val app = AppHarness()
 
     /** Solo Leveling, read to 5 on MangaBaka, whose source lists chapters 64 down to 1. */
-    private fun solo(source: TestSource = TestSource()) {
+    private fun solo(source: TestSource = TestSource(), withScanlators: Boolean = true) {
         app.signedIn()
         app.network.answer(
             CHANGES,
@@ -70,10 +71,11 @@ class TitleDownloadsTest {
             200,
             mangas("a" to "Solo Leveling"),
         )
+        val team = "Team".takeIf { withScanlators }
         val listed =
-            (64 downTo 1).map { chapter("c/$it", "Chapter $it", it.toFloat(), "Team") } +
-                chapter("c/63.5", "Chapter 63.5", 63.5f, "Team") +
-                chapter("h/7", "Hidden 7", 7f, "Other")
+            (64 downTo 1).map { chapter("c/$it", "Chapter $it", it.toFloat(), team) } +
+                chapter("c/63.5", "Chapter 63.5", 63.5f, team) +
+                listOfNotNull(chapter("h/7", "Hidden 7", 7f, "Other").takeIf { withScanlators })
         app.network.answer("$TEST_SOURCE/manga/a", 200, chapters(*listed.toTypedArray()))
         app.sources = { listOf(CatalogSource(source)) }
     }
@@ -111,6 +113,27 @@ class TitleDownloadsTest {
     private fun chapters(range: IntProgression) = range.map { "c/$it" }
 
     @Test
+    fun `the batch download button sits beside the scanlator filter`() {
+        solo()
+        open()
+
+        val batch = app.node("chapters-download").getUnclippedBoundsInRoot()
+        val filter = app.node("title-scanlators").getUnclippedBoundsInRoot()
+        assertEquals(filter.top, batch.top)
+        assertTrue(batch.right <= filter.left || filter.right <= batch.left)
+    }
+
+    @Test
+    fun `the title can open batch downloads without scanlators`() {
+        solo(withScanlators = false)
+        open()
+        app.missing("title-scanlators")
+        app.tap("chapters-download")
+        app.tap("download-next-10")
+        assertEquals(chapters(6..15), queued())
+    }
+
+    @Test
     fun `each bulk option queues its window of unread chapters in reading order`() {
         solo()
         open()
@@ -127,7 +150,6 @@ class TitleDownloadsTest {
             )
         for ((option, expected) in windows) {
             clearQueue()
-            scrollTo("chapters-download")
             app.tap("chapters-download")
             app.tap(option)
             assertEquals(option, expected, queued())
@@ -141,7 +163,6 @@ class TitleDownloadsTest {
         open()
         tapRow("download-c/13")
         repeat(2) {
-            scrollTo("chapters-download")
             app.tap("chapters-download")
             app.tap("download-next-10")
         }

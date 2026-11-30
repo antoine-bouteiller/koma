@@ -127,14 +127,19 @@ private fun TitleContent(
     var filtering by rememberSaveable { mutableStateOf(false) }
     var skipping by rememberSaveable { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
-    if (state.scanlators.isNotEmpty()) {
+    val canDownload = (state.chapters as? Chapters.Bound)?.binding != null
+    val canFilter = state.scanlators.isNotEmpty()
+    if (canDownload || canFilter) {
         HeaderAction {
-            GlassIconButton(
-                R.drawable.ic_filter_list,
-                contentDescription = "Scanlators",
-                onClick = { filtering = true },
-                modifier = Modifier.testTag("title-scanlators"),
-            )
+            if (canDownload) BulkDownload(model)
+            if (canFilter) {
+                GlassIconButton(
+                    R.drawable.ic_filter_list,
+                    contentDescription = "Scanlators",
+                    onClick = { filtering = true },
+                    modifier = Modifier.testTag("title-scanlators"),
+                )
+            }
         }
     }
     TrackHeaderBackdrop(list)

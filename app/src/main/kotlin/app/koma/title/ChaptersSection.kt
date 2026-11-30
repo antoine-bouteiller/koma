@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.koma.R
 import app.koma.data.DownloadStatus
+import app.koma.ui.GlassIconButton
 import app.koma.ui.PillButton
 import app.koma.ui.TitleFont
 
@@ -163,7 +164,6 @@ private fun ChaptersHeader(chapters: Chapters, model: TitleViewModel) {
                 modifier = Modifier.testTag("chapters-change"),
             )
         }
-        if ((chapters as? Chapters.Bound)?.binding != null) BulkDownload(model)
     }
 }
 
@@ -177,15 +177,15 @@ private val BULK_DOWNLOADS: List<Triple<String, String, Int?>> =
 
 /** The header's menu of unread batches to download. */
 @Composable
-private fun BulkDownload(model: TitleViewModel) {
+internal fun BulkDownload(model: TitleViewModel) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(
+        GlassIconButton(
+            R.drawable.ic_download,
+            contentDescription = "Download chapters",
             onClick = { open = true },
             modifier = Modifier.testTag("chapters-download"),
-        ) {
-            Icon(painterResource(R.drawable.ic_download), contentDescription = "Download chapters")
-        }
+        )
         DropdownMenu(open, onDismissRequest = { open = false }) {
             for ((tag, label, count) in BULK_DOWNLOADS) {
                 DropdownMenuItem(
