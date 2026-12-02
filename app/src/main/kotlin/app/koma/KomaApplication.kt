@@ -18,6 +18,7 @@ import app.koma.reader.SourcePageKeyer
 import app.koma.source.sources
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
 import coil3.serviceLoaderEnabled
 import java.io.File
 import java.time.Clock
@@ -47,6 +48,7 @@ class KomaApplication : Application() {
             images =
                 ImageLoader.Builder(this)
                     .serviceLoaderEnabled(false)
+                    .crossfade(true)
                     .components {
                         add(SourcePageKeyer())
                         add(SourcePageFetcher.Factory())

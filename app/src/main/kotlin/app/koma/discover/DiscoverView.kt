@@ -1,13 +1,10 @@
 package app.koma.discover
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -83,8 +80,11 @@ import app.koma.ui.HeaderAction
 import app.koma.ui.LIBRARY_STATUSES
 import app.koma.ui.PillShape
 import app.koma.ui.TrackHeaderBackdrop
+import app.koma.ui.fold
 import app.koma.ui.headerAccessory
 import app.koma.ui.morphingShape
+import app.koma.ui.swap
+import app.koma.ui.unfold
 import coil3.ImageLoader
 import java.io.IOException
 import kotlinx.coroutines.flow.first
@@ -190,12 +190,8 @@ internal fun DiscoverView(
             headerAccessory {
                 AnimatedVisibility(
                     visible,
-                    enter =
-                        expandVertically(motion.defaultSpatialSpec(), Alignment.Top) +
-                            fadeIn(motion.defaultEffectsSpec()),
-                    exit =
-                        shrinkVertically(motion.fastSpatialSpec(), Alignment.Top) +
-                            fadeOut(motion.fastEffectsSpec()),
+                    enter = motion.unfold(),
+                    exit = motion.fold(),
                 ) {
                     Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
                         when (shown) {
@@ -440,8 +436,17 @@ private fun FeedRow(
             ) {
                 Text("Retry ${feed.discoverTitle}")
             }
-        Preview.Loading -> FeedShelf(feed, null, images, library, onOpen, onTitle)
-        is Preview.Ready -> FeedShelf(feed, current.page, images, library, onOpen, onTitle)
+        // One call for both, so the cards replace the placeholders in the same shelf.
+        Preview.Loading,
+        is Preview.Ready ->
+            FeedShelf(
+                feed,
+                (current as? Preview.Ready)?.page,
+                images,
+                library,
+                onOpen,
+                onTitle,
+            )
     }
 }
 
@@ -478,41 +483,50 @@ private fun FeedShelf(
                 )
             }
         }
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            userScrollEnabled = page != null,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .testTag(
-                        if (page == null) "discover-loading-${feed.tag}"
-                        else "discover-row-${feed.tag}"
-                    ),
-        ) {
-            if (page == null) {
-                items(3) { CoverCard(null, null, images, Modifier.width(CardWidth)) }
-            } else {
-                items(page.items) { media ->
-                    DiscoverCard(media, images, library, Modifier.width(CardWidth), onTitle)
-                }
-                if (page.hasNext) {
-                    item {
-                        TextButton(
-                            onClick = onOpen,
-                            modifier =
-                                Modifier.width(CardWidth).testTag("discover-show-more-${feed.tag}"),
-                            contentPadding = PaddingValues(horizontal = 4.dp),
-                        ) {
-                            Text("Show more")
-                            Icon(
-                                painterResource(R.drawable.ic_arrow_forward),
-                                contentDescription = null,
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            page,
+            transitionSpec = { motion.swap() },
+            contentKey = { it == null },
+            label = "discover-row",
+        ) { shown ->
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                userScrollEnabled = shown != null,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .testTag(
+                            if (shown == null) "discover-loading-${feed.tag}"
+                            else "discover-row-${feed.tag}"
+                        ),
+            ) {
+                if (shown == null) {
+                    items(3) { CoverCard(null, null, images, Modifier.width(CardWidth)) }
+                } else {
+                    items(shown.items) { media ->
+                        DiscoverCard(media, images, library, Modifier.width(CardWidth), onTitle)
+                    }
+                    if (shown.hasNext) {
+                        item {
+                            TextButton(
+                                onClick = onOpen,
                                 modifier =
-                                    Modifier.padding(start = 4.dp)
-                                        .size(18.dp)
-                                        .testTag("discover-show-more-arrow-${feed.tag}"),
-                            )
+                                    Modifier.width(CardWidth)
+                                        .testTag("discover-show-more-${feed.tag}"),
+                                contentPadding = PaddingValues(horizontal = 4.dp),
+                            ) {
+                                Text("Show more")
+                                Icon(
+                                    painterResource(R.drawable.ic_arrow_forward),
+                                    contentDescription = null,
+                                    modifier =
+                                        Modifier.padding(start = 4.dp)
+                                            .size(18.dp)
+                                            .testTag("discover-show-more-arrow-${feed.tag}"),
+                                )
+                            }
                         }
                     }
                 }

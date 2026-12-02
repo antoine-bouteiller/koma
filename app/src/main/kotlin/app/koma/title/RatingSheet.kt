@@ -118,6 +118,7 @@ private fun RatingGauge(score: Double, onChange: (Double) -> Unit, modifier: Mod
             MaterialTheme.motionScheme.fastSpatialSpec(),
         )
     val word = ratingWord(score)
+    val motion = MaterialTheme.motionScheme
     fun change(value: Double) {
         if (value == latest) return
         haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
@@ -187,8 +188,10 @@ private fun RatingGauge(score: Double, onChange: (Double) -> Unit, modifier: Mod
                 score,
                 transitionSpec = {
                     val up = targetState > initialState
-                    (slideInVertically { if (up) it else -it } + fadeIn()) togetherWith
-                        (slideOutVertically { if (up) -it else it } + fadeOut())
+                    (slideInVertically(motion.defaultSpatialSpec()) { if (up) it else -it } +
+                        fadeIn(motion.defaultEffectsSpec())) togetherWith
+                        (slideOutVertically(motion.defaultSpatialSpec()) { if (up) -it else it } +
+                            fadeOut(motion.fastEffectsSpec()))
                 },
                 label = "score",
             ) {

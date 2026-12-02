@@ -1,7 +1,6 @@
 package app.koma.settings
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -36,6 +35,7 @@ import app.koma.ui.SettingsGroup
 import app.koma.ui.SettingsRow
 import app.koma.ui.SettingsSection
 import app.koma.ui.TrackHeaderBackdrop
+import app.koma.ui.swap
 
 /** The Settings tab: its list of pages, or the [page] opened from it. */
 @Composable
@@ -153,11 +153,7 @@ private fun AccountSettings(account: Account, onSignIn: () -> Unit, onSignOut: (
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
         account.signedIn,
-        transitionSpec = {
-            fadeIn(motion.defaultEffectsSpec()) togetherWith
-                fadeOut(motion.fastEffectsSpec()) using
-                SizeTransform { _, _ -> motion.defaultSpatialSpec() }
-        },
+        transitionSpec = { motion.swap(resize = true) },
         label = "account",
     ) { signedIn ->
         if (signedIn) SignedIn(account, onSignOut) else SignedOut(account, onSignIn)
@@ -233,11 +229,7 @@ private fun SignedOut(account: Account, onSignIn: () -> Unit) {
         )
         AnimatedContent(
             account.error,
-            transitionSpec = {
-                fadeIn(motion.defaultEffectsSpec()) togetherWith
-                    fadeOut(motion.fastEffectsSpec()) using
-                    SizeTransform { _, _ -> motion.defaultSpatialSpec() }
-            },
+            transitionSpec = { motion.swap(resize = true) },
             label = "sign-in-error",
         ) { error ->
             if (error.isNotEmpty()) {

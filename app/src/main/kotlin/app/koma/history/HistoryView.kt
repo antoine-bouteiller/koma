@@ -1,10 +1,6 @@
 package app.koma.history
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +51,7 @@ import app.koma.ui.LoadingState
 import app.koma.ui.TrackHeaderBackdrop
 import app.koma.ui.formatDay
 import app.koma.ui.formatTime
+import app.koma.ui.swap
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import java.time.ZoneId
@@ -103,9 +100,7 @@ fun HistoryView(container: AppContainer, contentPadding: PaddingValues) {
         val motion = MaterialTheme.motionScheme
         AnimatedContent(
             shown,
-            transitionSpec = {
-                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
-            },
+            transitionSpec = { motion.swap() },
             label = "history",
         ) { content ->
             when (content) {
@@ -248,11 +243,7 @@ private fun Footer(footer: LoadState, onRetry: () -> Unit) {
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
         footer,
-        transitionSpec = {
-            fadeIn(motion.defaultEffectsSpec()) togetherWith
-                fadeOut(motion.fastEffectsSpec()) using
-                SizeTransform { _, _ -> motion.defaultSpatialSpec() }
-        },
+        transitionSpec = { motion.swap(resize = true) },
         contentKey = { it::class },
         contentAlignment = Alignment.Center,
         label = "footer",

@@ -208,7 +208,8 @@ private fun Swatch(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val shape = morphingShape(if (selected) PillShape else SwatchShape, pressed)
-    val width by animateDpAsState(if (selected) 3.dp else 1.dp)
+    val width by
+        animateDpAsState(if (selected) 3.dp else 1.dp, MaterialTheme.motionScheme.fastSpatialSpec())
     val edge =
         when {
             !selected -> colors.outline.copy(alpha = 0.5f)

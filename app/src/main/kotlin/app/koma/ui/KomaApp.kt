@@ -198,20 +198,20 @@ private fun MutableList<NavKey>.popToRoot() {
 
 /**
  * Tabs switch instantly. A page opened over a tab slides in along the horizontal axis, and slides
- * back out the way it came.
+ * back out the way it came, without overshoot.
  */
 private fun AnimatedContentTransitionScope<Scene<NavKey>>.screenChange(
     motion: MotionScheme,
     pop: Boolean,
     dragged: Boolean = false,
 ): ContentTransform {
-    val spatial = motion.defaultSpatialSpec<IntOffset>()
+    val slide = motion.defaultEffectsSpec<IntOffset>()
     val effects = motion.defaultEffectsSpec<Float>()
     val from = if (pop) -1 else 1
     return when {
         initialState.tab == targetState.tab ->
-            slideInHorizontally(spatial) { from * it / 4 } + fadeIn(effects) togetherWith
-                slideOutHorizontally(spatial) { -from * it / 4 } + fadeOut(effects)
+            slideInHorizontally(slide) { from * it / 4 } + fadeIn(effects) togetherWith
+                slideOutHorizontally(slide) { -from * it / 4 } + fadeOut(effects)
         // Held midway by the back gesture, an instant switch would show both tabs at once.
         dragged -> fadeIn(effects) togetherWith fadeOut(effects)
         else -> EnterTransition.None togetherWith ExitTransition.None
@@ -429,7 +429,7 @@ internal fun KomaApp(container: AppContainer, opens: Flow<DownloadTarget>) {
             }
         // The reader fills the screen, so the tabs slide away under it.
         val reading = stacks.getValue(tab).lastOrNull() is Route.Reader
-        val tabsAway by animateFloatAsState(if (reading) 1f else 0f, motion.defaultSpatialSpec())
+        val tabsAway by animateFloatAsState(if (reading) 1f else 0f, motion.defaultEffectsSpec())
         Surface(Modifier.fillMaxSize().testTag("root")) {
             Box(Modifier.fillMaxSize()) {
                 NavDisplay(

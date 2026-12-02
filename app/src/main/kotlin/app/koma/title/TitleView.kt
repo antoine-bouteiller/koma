@@ -473,8 +473,12 @@ private fun StatusButton(state: TitleState, onPick: () -> Unit, onRate: () -> Un
             }
             AnimatedVisibility(
                 rating != null,
-                enter = expandHorizontally(motion.defaultSpatialSpec()) + fadeIn(),
-                exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(),
+                enter =
+                    expandHorizontally(motion.defaultSpatialSpec()) +
+                        fadeIn(motion.defaultEffectsSpec()),
+                exit =
+                    shrinkHorizontally(motion.fastSpatialSpec()) +
+                        fadeOut(motion.fastEffectsSpec()),
             ) {
                 val width by
                     animateDpAsState(

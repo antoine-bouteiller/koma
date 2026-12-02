@@ -49,6 +49,7 @@ import app.koma.R
 import app.koma.ui.PillButton
 import app.koma.ui.PillShape
 import app.koma.ui.TitleFont
+import app.koma.ui.swap
 
 /** The header pill shown while a newer release is on offer; it opens [UpdateDialog]. */
 @Composable
@@ -82,6 +83,7 @@ fun UpdatePill(model: UpdateViewModel) {
 fun UpdateDialog(model: UpdateViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
     val dialog = state?.dialog ?: return
+    val motion = MaterialTheme.motionScheme
     Dialog(onDismissRequest = model::closeDialog) {
         Surface(
             shape = RoundedCornerShape(28.dp),
@@ -96,7 +98,7 @@ fun UpdateDialog(model: UpdateViewModel) {
                 AnimatedContent(
                     dialog.body,
                     contentKey = { it::class },
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    transitionSpec = { motion.swap(resize = true) },
                 ) { body ->
                     when (body) {
                         is UpdateBody.Summary -> Summary(body)

@@ -1,9 +1,6 @@
 package app.koma.library
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -21,6 +18,7 @@ import app.koma.R
 import app.koma.data.MediaRef
 import app.koma.ui.EmptyState
 import app.koma.ui.LoadingState
+import app.koma.ui.swap
 
 /**
  * The signed-in person's library. [onOpen] opens a title, and [onRead] one of its chapters by URL.
@@ -38,9 +36,7 @@ fun LibraryView(
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
         state,
-        transitionSpec = {
-            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
-        },
+        transitionSpec = { motion.swap() },
         contentKey = { it::class },
         label = "library",
     ) { shown ->

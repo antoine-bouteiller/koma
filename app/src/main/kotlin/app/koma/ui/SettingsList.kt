@@ -4,10 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -99,12 +95,8 @@ fun SettingsGroup(rows: List<GroupRow>) {
             if (row.visible) position++
             AnimatedVisibility(
                 row.visible,
-                enter =
-                    expandVertically(motion.defaultSpatialSpec(), Alignment.Top) +
-                        fadeIn(motion.defaultEffectsSpec()),
-                exit =
-                    shrinkVertically(motion.fastSpatialSpec(), Alignment.Top) +
-                        fadeOut(motion.fastEffectsSpec()),
+                enter = motion.unfold(),
+                exit = motion.fold(),
             ) {
                 val shape = morphingShape(ConnectedShapes.Card.inColumn(at, count), pressed = false)
                 Box(Modifier.padding(top = if (at > 0) 2.dp else 0.dp)) { row.content(shape) }

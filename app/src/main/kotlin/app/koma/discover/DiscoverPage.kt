@@ -1,5 +1,6 @@
 package app.koma.discover
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +12,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +37,7 @@ import app.koma.data.MediaRef
 import app.koma.ui.EmptyState
 import app.koma.ui.LoadingState
 import app.koma.ui.TrackHeaderBackdrop
+import app.koma.ui.swap
 import coil3.ImageLoader
 import kotlinx.coroutines.flow.Flow
 
@@ -83,17 +86,28 @@ private fun DiscoverPage(
     }
     key(hideAdult, session) {
         val items = remember { load() }.collectAsLazyPagingItems()
-        if (items.itemCount > 0) {
-            DiscoverGrid(
-                items,
-                container.images,
-                container.library.takeIf { account.signedIn },
-                padding,
-                onTitle,
-            )
-        } else
-            when (items.loadState.refresh) {
-                is LoadState.Error ->
+        val shown =
+            when {
+                items.itemCount > 0 -> PageContent.Grid
+                else ->
+                    when (items.loadState.refresh) {
+                        is LoadState.Error -> PageContent.Failed
+                        LoadState.Loading -> PageContent.Loading
+                        is LoadState.NotLoading -> PageContent.Empty
+                    }
+            }
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(shown, transitionSpec = { motion.swap() }, label = "discover-page") {
+            when (it) {
+                PageContent.Grid ->
+                    DiscoverGrid(
+                        items,
+                        container.images,
+                        container.library.takeIf { account.signedIn },
+                        padding,
+                        onTitle,
+                    )
+                PageContent.Failed ->
                     EmptyState(
                         R.drawable.ic_error,
                         "Can’t load titles",
@@ -102,10 +116,18 @@ private fun DiscoverPage(
                     ) {
                         Button(onClick = items::retry) { Text("Try again") }
                     }
-                LoadState.Loading -> LoadingState("Loading titles…", Modifier.padding(padding))
-                is LoadState.NotLoading -> NoTitles(padding)
+                PageContent.Loading -> LoadingState("Loading titles…", Modifier.padding(padding))
+                PageContent.Empty -> NoTitles(padding)
             }
+        }
     }
+}
+
+private enum class PageContent {
+    Grid,
+    Failed,
+    Loading,
+    Empty,
 }
 
 @Composable
