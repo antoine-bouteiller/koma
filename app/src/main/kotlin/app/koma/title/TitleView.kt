@@ -44,7 +44,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -458,20 +457,15 @@ private fun StatusButton(state: TitleState, onPick: () -> Unit, onRate: () -> Un
                         if (rating == null) PillShape else ConnectedShapes.Pill.inRow(0, 2),
                         statusPressed,
                     ),
-                enabled = state.saving == null,
                 contentPadding = ButtonDefaults.contentPaddingFor(height),
                 interactionSource = statusSource,
                 modifier = Modifier.weight(1f).heightIn(min = height).testTag("title-status"),
             ) {
-                if (state.saving == Change.Status) {
-                    LoadingIndicator(Modifier.size(iconSize))
-                } else {
-                    Icon(
-                        painterResource(state.status?.icon ?: R.drawable.ic_bookmark),
-                        contentDescription = null,
-                        modifier = Modifier.size(iconSize),
-                    )
-                }
+                Icon(
+                    painterResource(state.status?.icon ?: R.drawable.ic_bookmark),
+                    contentDescription = null,
+                    modifier = Modifier.size(iconSize),
+                )
                 Text(
                     state.status?.label ?: "Add to Library",
                     style = textStyle,
@@ -499,21 +493,16 @@ private fun StatusButton(state: TitleState, onPick: () -> Unit, onRate: () -> Un
                 FilledTonalButton(
                     onClick = onRate,
                     shape = morphingShape(ConnectedShapes.Pill.inRow(1, 2), ratingPressed),
-                    enabled = state.saving == null,
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     interactionSource = ratingSource,
                     modifier =
                         Modifier.widthIn(min = width).heightIn(min = height).testTag("title-score"),
                 ) {
-                    if (state.saving == Change.Rating) {
-                        LoadingIndicator(Modifier.size(20.dp))
-                    } else {
-                        Icon(
-                            painterResource(rating?.icon ?: R.drawable.ic_star_outline),
-                            contentDescription = "Your rating",
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    Icon(
+                        painterResource(rating?.icon ?: R.drawable.ic_star_outline),
+                        contentDescription = "Your rating",
+                        modifier = Modifier.size(20.dp),
+                    )
                     Text(
                         rating?.label.orEmpty(),
                         style = textStyle,

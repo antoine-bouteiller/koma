@@ -49,8 +49,6 @@ data class TitleState(
     val status: LibraryStatus?,
     /** Null when the title is not in the library. */
     val rating: Rating?,
-    /** The change being saved. */
-    val saving: Change?,
     /** Why the last change was not saved. */
     val saveError: String?,
     val about: About,
@@ -282,7 +280,6 @@ fun titleState(
     entry: ListEntry?,
     details: MediaDetails?,
     loadFailed: Boolean,
-    saving: Change?,
     saveFailed: Change?,
     colorsReady: Boolean,
     seed: Int?,
@@ -297,7 +294,6 @@ fun titleState(
                 if (score > 0) Rating(score, score.toString(), R.drawable.ic_star)
                 else Rating(score, "Rate", R.drawable.ic_star_outline)
             },
-        saving = saving,
         saveError =
             saveFailed?.let { "$backend did not save the ${it.name.lowercase()}. Try again." },
         about =
