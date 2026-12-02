@@ -9,13 +9,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -310,6 +313,50 @@ class AppHarness : TestRule {
 
     fun selected(tag: String) {
         node(tag).assertIsSelected()
+    }
+
+    /** How many nodes carry [tag]. */
+    fun count(tag: String): Int = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size
+
+    /**
+     * How many indeterminate indicators are drawn; a loading indicator still waiting draws none.
+     */
+    val loaders: Int
+        get() =
+            compose
+                .onAllNodes(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.ProgressBarRangeInfo,
+                        ProgressBarRangeInfo.Indeterminate,
+                    ),
+                    useUnmergedTree = true,
+                )
+                .fetchSemanticsNodes()
+                .size
+
+    /** Holds the main clock, so a click's first frames can be stepped through with [frames]. */
+    fun pauseClock() {
+        compose.mainClock.autoAdvance = false
+    }
+
+    /**
+     * Steps the main clock one frame at a time, calling [each] on every frame, until [done], then
+     * lets it run again. Work on the main looper still runs between frames.
+     */
+    fun frames(limit: Int = 300, each: () -> Unit = {}, done: () -> Boolean) {
+        val clock = compose.mainClock
+        clock.autoAdvance = false
+        try {
+            repeat(limit) {
+                compose.waitForIdle()
+                each()
+                if (done()) return
+                clock.advanceTimeByFrame()
+            }
+            error("Not done after $limit frames.")
+        } finally {
+            clock.autoAdvance = true
+        }
     }
 
     /** The test tags of [tag]'s children, in order. */

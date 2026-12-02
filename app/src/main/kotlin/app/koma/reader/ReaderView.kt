@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -90,6 +89,7 @@ import app.koma.data.MediaRef
 import app.koma.data.ReaderPage
 import app.koma.data.ReadingMode
 import app.koma.ui.GlassIconButton
+import app.koma.ui.InlineLoading
 import app.koma.ui.LoadingState
 import app.koma.ui.PillButton
 import app.koma.ui.PillShape
@@ -697,7 +697,7 @@ private fun PageImage(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        if (!success && !failed) LoadingIndicator(Modifier.align(Alignment.Center))
+        if (!success && !failed) InlineLoading(null, Modifier.align(Alignment.Center))
         if (failed) {
             Column(
                 Modifier.align(Alignment.Center),

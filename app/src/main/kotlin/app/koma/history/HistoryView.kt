@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -33,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +45,7 @@ import androidx.paging.compose.itemKey
 import app.koma.AppContainer
 import app.koma.R
 import app.koma.ui.EmptyState
+import app.koma.ui.InlineLoading
 import app.koma.ui.LoadingState
 import app.koma.ui.TrackHeaderBackdrop
 import app.koma.ui.formatDay
@@ -237,7 +236,6 @@ private fun ReadRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Footer(footer: LoadState, onRetry: () -> Unit) {
     val motion = MaterialTheme.motionScheme
@@ -251,10 +249,9 @@ private fun Footer(footer: LoadState, onRetry: () -> Unit) {
         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
             when (shown) {
                 LoadState.Loading ->
-                    LoadingIndicator(
-                        Modifier.testTag("history-more-loading").semantics {
-                            contentDescription = "Loading older reads…"
-                        }
+                    InlineLoading(
+                        "Loading older reads…",
+                        Modifier.testTag("history-more-loading"),
                     )
                 is LoadState.Error ->
                     OutlinedButton(

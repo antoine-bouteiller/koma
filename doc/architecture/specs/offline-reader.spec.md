@@ -82,7 +82,7 @@ state and action to accessibility without making the chapter row itself a downlo
 | All unread | Every unread chapter |
 
 Use the reader's order (bottom to top on the title page) and unread state, including local progress
-not yet synced (`doc/architecture/specs/reader.spec.md` `[KD-38.2]`, `[CT-5.2]`). The limit applies
+not yet synced (`doc/architecture/specs/reader.spec.md` `[KD-38.3]`, `[CT-5.2]`). The limit applies
 before deduplication: a waiting, active, or downloaded chapter in the target counts toward the
 limit but does not enqueue again. A manual batch requeues failed targets. No bulk action
 selects a hidden scanlator or outdated part chapter.

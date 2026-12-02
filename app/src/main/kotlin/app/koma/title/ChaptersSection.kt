@@ -22,7 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -51,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import app.koma.R
 import app.koma.data.DownloadStatus
 import app.koma.ui.GlassIconButton
+import app.koma.ui.InlineLoading
 import app.koma.ui.PillButton
 import app.koma.ui.TitleFont
 
@@ -66,7 +66,7 @@ fun LazyListScope.chapters(
         Chapters.Loading ->
             section(key = "chapters-loading") {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    LoadingIndicator(Modifier.size(40.dp).testTag("chapters-loading"))
+                    InlineLoading("Loading chapters", Modifier.testTag("chapters-loading"))
                 }
             }
         Chapters.Failed ->

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -150,6 +151,43 @@ class TitleTest {
         app.awaitIdle()
         app.text("title-name", "Alpha")
         app.missing("title-loading")
+    }
+
+    @Test
+    fun `a title's loading indicator shows only once the wait passes 150 ms`() {
+        val backend = FakeBackend()
+        val ref = backend.add("alpha", "Alpha")
+        backend.file(ref, ListStatus.Reading)
+        val details = backend.hold("details")
+        app.backend = backend
+        app.launch()
+        app.pauseClock()
+        app.node("manga-alpha").performClick()
+        app.frames { app.count("title-loading") > 0 }
+        app.pauseClock()
+        app.compose.mainClock.advanceTimeBy(140)
+        app.compose.waitForIdle()
+        assertEquals(0, app.loaders)
+        app.compose.mainClock.advanceTimeBy(30)
+        app.compose.waitForIdle()
+        assertEquals(1, app.loaders)
+        app.compose.mainClock.autoAdvance = true
+        app.compose.runOnIdle { details.complete(Unit) }
+        app.awaitIdle()
+    }
+
+    @Test
+    fun `a title with stored details and colors opens without a loading indicator`() {
+        library(upsert(1, "reading"))
+        app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "Solo Leveling"))
+        app.image = { request -> solidCover(request, 0xFF43A047.toInt()) }
+        app.launch()
+        app.tap("manga-1")
+        app.text("title-name", "Solo Leveling")
+        app.tap("back")
+        app.pauseClock()
+        app.node("manga-1").performClick()
+        app.frames(each = { assertEquals(0, app.loaders) }) { app.count("title-name") > 0 }
     }
 
     @Test

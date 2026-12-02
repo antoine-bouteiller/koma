@@ -2,7 +2,9 @@ package app.koma.title
 
 import android.os.Build
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -11,6 +13,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -87,6 +90,7 @@ import app.koma.ui.GlassSplitButton
 import app.koma.ui.HeaderAction
 import app.koma.ui.LIBRARY_STATUSES
 import app.koma.ui.LibraryStatus
+import app.koma.ui.LoadingState
 import app.koma.ui.PillButton
 import app.koma.ui.PillShape
 import app.koma.ui.ScreenColors
@@ -110,9 +114,23 @@ fun TitleView(
     val model = viewModel(key = "title-${ref.backend}-${ref.id}") { TitleViewModel(container, ref) }
     val state by model.state.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().testTag("title")) {
-        ScreenColors(seededColors(state.seed), waiting = { TitleLoading(contentPadding) }) {
-            if (state.ready) TitleContent(container, model, state, contentPadding, onRead)
-            else TitleLoading(contentPadding)
+        ScreenColors(seededColors(state.seed)) { applied ->
+            val motion = MaterialTheme.motionScheme
+            // The content shows at full strength on its first frame, in its final colors.
+            AnimatedContent(
+                state.ready && applied,
+                transitionSpec = {
+                    EnterTransition.None togetherWith fadeOut(motion.fastEffectsSpec())
+                },
+                label = "title",
+            ) { shown ->
+                if (shown) TitleContent(container, model, state, contentPadding, onRead)
+                else
+                    LoadingState(
+                        "Loading title",
+                        Modifier.padding(contentPadding).testTag("title-loading"),
+                    )
+            }
         }
     }
 }
@@ -289,17 +307,6 @@ private val PlayClearance = 56.dp + 16.dp
 /** An item set apart from the one above it; list rows use plain items and sit closer. */
 internal fun LazyListScope.section(key: String, content: @Composable () -> Unit) =
     item(key = key) { Box(Modifier.padding(top = 16.dp)) { content() } }
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun TitleLoading(contentPadding: PaddingValues) {
-    Box(
-        Modifier.fillMaxSize().padding(contentPadding),
-        contentAlignment = Alignment.Center,
-    ) {
-        LoadingIndicator(Modifier.size(48.dp).testTag("title-loading"))
-    }
-}
 
 /** The cover over its own blurred, faded copy, beside the title and the backend's facts. */
 @Composable

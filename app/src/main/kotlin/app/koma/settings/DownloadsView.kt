@@ -9,9 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,6 +49,7 @@ internal fun DownloadsView(container: AppContainer, openDownloaded: () -> Unit) 
     page?.let { Downloads(it, model, openDownloaded) }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Downloads(page: DownloadsPage, model: DownloadsViewModel, openDownloaded: () -> Unit) {
     SettingsSection("Automatic downloads", R.drawable.ic_download) {
@@ -128,9 +130,9 @@ private fun Downloads(page: DownloadsPage, model: DownloadsViewModel, openDownlo
                                     modifier = Modifier.testTag("downloads-active-progress"),
                                 )
                                 if (active.fraction == null) {
-                                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                                 } else {
-                                    LinearProgressIndicator(
+                                    LinearWavyProgressIndicator(
                                         { active.fraction },
                                         Modifier.fillMaxWidth(),
                                     )

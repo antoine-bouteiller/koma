@@ -112,7 +112,7 @@ flowchart TB
 - `[SO-2]` The Library tab is the signed-in user's MangaBaka library, grouped by status, and follows
   edits and removals made elsewhere. — demonstrated by `[VC-1.2]`, `[VC-8]`
 - `[SO-3.2]` A title opens with its details and final cover colors ready, reusing both after a
-  restart. — demonstrated by `[VC-15]`
+  restart. — demonstrated by `[VC-15.1]`
 - ~~`[SO-8]` A user rates a library title from its screen, in half points from 0.5 to 5, or clears
   the rating. The rating is MangaBaka's and follows edits made elsewhere. — demonstrated by
   `[VC-14]`~~
@@ -407,12 +407,18 @@ returns image failures. Color tests supply bitmaps through its image-loader seam
   receives `PATCH /v1/my/library/{id}` with `rating: 70` and the half shows `3.5`; when the gauge
   moves to 0 instead, the stub receives `rating: 0` and the half offers to rate; when the stub
   is offline or answers 500, the half keeps the rating it showed and the write stays queued. — demonstrates `[SO-8.1]`
-- `[VC-15]` Given delayed details and then a delayed colored cover, when the title opens, only a
+- ~~`[VC-15]` Given delayed details and then a delayed colored cover, when the title opens, only a
   loading indicator appears until both finish, and the first frame of its status button uses the
   final cover palette. Given successfully sampled colorful and grey covers, reopening each and
   restarting with unavailable images keeps its palette without waiting for sampling. A failed
   first sample does not prevent a later opening from using a successful sample.
-  — demonstrates `[SO-3.2]`
+  — demonstrates `[SO-3.2]`~~
+- `[VC-15.1]` Given delayed details and then a delayed colored cover, when the title opens,
+  nothing but a loading indicator, drawn after 150 ms, appears until both finish, and the first
+  frame of its status button uses the final cover palette. Given successfully sampled colorful and
+  grey covers, reopening each and restarting with unavailable images keeps its palette without
+  waiting for sampling. A failed first sample does not prevent a later opening from using a
+  successful sample. — demonstrates `[SO-3.2]`
 
 - `[VC-16]` Given a cached library id replaced by the backend and an empty changes page, a library
   sync leaves only the surviving id in the library and local references. Without a survivor entry,

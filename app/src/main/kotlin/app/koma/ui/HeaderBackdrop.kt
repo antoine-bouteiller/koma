@@ -145,16 +145,12 @@ fun HeaderAction(content: @Composable () -> Unit) {
     }
 }
 
-/** Shows [content] once its colors also apply to the floating header. */
+/** Gives [content] [colors]; `applied` tells whether they also apply to the floating header yet. */
 @Composable
-fun ScreenColors(
-    colors: ColorScheme?,
-    waiting: @Composable () -> Unit,
-    content: @Composable () -> Unit,
-) {
+fun ScreenColors(colors: ColorScheme?, content: @Composable (applied: Boolean) -> Unit) {
     val backdrop = LocalHeaderBackdrop.current
     if (backdrop == null) {
-        MaterialTheme(colorScheme = colors ?: MaterialTheme.colorScheme, content = content)
+        MaterialTheme(colorScheme = colors ?: MaterialTheme.colorScheme) { content(true) }
         return
     }
     SideEffect {
@@ -167,5 +163,5 @@ fun ScreenColors(
             backdrop.colors = null
         }
     }
-    if (colors == null || MaterialTheme.colorScheme === colors) content() else waiting()
+    content(colors == null || MaterialTheme.colorScheme === colors)
 }

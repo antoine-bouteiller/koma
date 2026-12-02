@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import app.koma.data.Kind
 import app.koma.data.LibraryRepository
 import app.koma.data.MediaRef
 import app.koma.ui.EmptyState
+import app.koma.ui.InlineLoading
 import app.koma.ui.LoadingState
 import app.koma.ui.TrackHeaderBackdrop
 import app.koma.ui.swap
@@ -171,7 +171,7 @@ private fun DiscoverGrid(
         when (items.loadState.append) {
             LoadState.Loading ->
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    CircularProgressIndicator(Modifier.padding(12.dp))
+                    InlineLoading("Loading more titles", Modifier.padding(12.dp))
                 }
             is LoadState.Error ->
                 item(span = { GridItemSpan(maxLineSpan) }) {
