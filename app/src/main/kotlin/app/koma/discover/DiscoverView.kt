@@ -1,27 +1,40 @@
 package app.koma.discover
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,8 +46,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -42,6 +60,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -56,15 +75,19 @@ import app.koma.data.LibraryRepository
 import app.koma.data.Media
 import app.koma.data.MediaRef
 import app.koma.data.Paged
+import app.koma.ui.ConnectedShapes
 import app.koma.ui.CoverCard
 import app.koma.ui.GlassIconButton
 import app.koma.ui.GlassSplitButton
 import app.koma.ui.HeaderAction
 import app.koma.ui.LIBRARY_STATUSES
+import app.koma.ui.PillShape
 import app.koma.ui.TrackHeaderBackdrop
 import app.koma.ui.headerAccessory
+import app.koma.ui.morphingShape
 import coil3.ImageLoader
 import java.io.IOException
+import kotlinx.coroutines.flow.first
 
 internal val Feed.discoverTitle: String
     get() =
@@ -149,24 +172,48 @@ internal fun DiscoverView(
             )
         )
     }
+    // Panels take turns: the one open folds away before the next unfolds.
+    var shown by rememberSaveable { mutableStateOf(panel) }
+    val visible = remember { MutableTransitionState(shown != null) }
+    LaunchedEffect(panel) {
+        if (shown != panel) {
+            visible.targetState = false
+            snapshotFlow { visible.isIdle }.first { it }
+            shown = panel
+        }
+        visible.targetState = panel != null
+    }
+    val motion = MaterialTheme.motionScheme
     val accessory =
-        when (panel) {
-            DiscoverPanel.Search ->
-                headerAccessory {
-                    DiscoverSearchField(
-                        query,
-                        onQueryChange = { query = it },
-                        onSearch = { onSearch(it, selection) },
-                    )
-                }
-            DiscoverPanel.Filters ->
-                headerAccessory {
-                    DiscoverKindFilters(selected) {
-                        selected = if (it in selected) selected - it else selected + it
+        if (shown == null) 0.dp
+        else
+            headerAccessory {
+                AnimatedVisibility(
+                    visible,
+                    enter =
+                        expandVertically(motion.defaultSpatialSpec(), Alignment.Top) +
+                            fadeIn(motion.defaultEffectsSpec()),
+                    exit =
+                        shrinkVertically(motion.fastSpatialSpec(), Alignment.Top) +
+                            fadeOut(motion.fastEffectsSpec()),
+                ) {
+                    Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                        when (shown) {
+                            DiscoverPanel.Search ->
+                                DiscoverSearchField(
+                                    query,
+                                    onQueryChange = { query = it },
+                                    onSearch = { onSearch(it, selection) },
+                                )
+                            DiscoverPanel.Filters ->
+                                DiscoverKindFilters(selected) {
+                                    selected = if (it in selected) selected - it else selected + it
+                                }
+                            null -> Unit
+                        }
                     }
                 }
-            null -> 0.dp
-        }
+            }
     val library = container.library.takeIf { recommendationSession.signedIn }
     val scroll = rememberScrollState()
     TrackHeaderBackdrop(scroll)
@@ -199,6 +246,7 @@ internal fun DiscoverView(
     }
 }
 
+/** A glass pill holding the query, submitted from the keyboard or the trailing arrow. */
 @Composable
 private fun DiscoverSearchField(
     query: String,
@@ -213,31 +261,156 @@ private fun DiscoverSearchField(
             onSearch(title)
         }
     }
-    OutlinedTextField(
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
+    val typography = MaterialTheme.typography.bodyLarge
+    BasicTextField(
         value = query,
         onValueChange = onQueryChange,
-        label = { Text("Search titles") },
         singleLine = true,
+        textStyle = typography.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { submit() }),
-        trailingIcon = {
-            TextButton(onClick = ::submit, enabled = query.isNotBlank()) { Text("Search") }
+        modifier = Modifier.fillMaxWidth().testTag("discover-search"),
+        decorationBox = { field ->
+            Row(
+                Modifier.height(56.dp)
+                    .clip(PillShape)
+                    .background(colors.surfaceVariant.copy(alpha = if (dark) 0.35f else 0.6f))
+                    .padding(start = 16.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_search),
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp),
+                )
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text("Search titles", style = typography, color = colors.onSurfaceVariant)
+                    }
+                    field()
+                }
+                SubmitButton(enabled = query.isNotBlank(), onClick = ::submit)
+            }
         },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("discover-search"),
     )
 }
 
 @Composable
+private fun SubmitButton(enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val container by
+        animateColorAsState(
+            if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.1f),
+            MaterialTheme.motionScheme.defaultEffectsSpec(),
+        )
+    val content by
+        animateColorAsState(
+            if (enabled) colors.onPrimary else colors.onSurface.copy(alpha = 0.38f),
+            MaterialTheme.motionScheme.defaultEffectsSpec(),
+        )
+    Box(
+        Modifier.size(40.dp)
+            .clip(morphingShape(PillShape, pressed && enabled))
+            .background(container)
+            .clickable(
+                source,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_arrow_forward),
+            contentDescription = "Search",
+            tint = content,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/**
+ * The kinds as one connected group of toggles. A pressed toggle widens at its neighbors' expense,
+ * and a selected one rounds into a pill.
+ */
+@Composable
 private fun DiscoverKindFilters(selected: List<Kind>, onKind: (Kind) -> Unit) {
-    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (kind in kinds) {
-            FilterChip(
-                selected = kind in selected,
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        kinds.forEachIndexed { index, kind ->
+            val source = remember { MutableInteractionSource() }
+            val pressed by source.collectIsPressedAsState()
+            val width by
+                animateFloatAsState(
+                    if (pressed) 1.15f else 1f,
+                    MaterialTheme.motionScheme.fastSpatialSpec(),
+                )
+            KindToggle(
+                kind,
+                checked = kind in selected,
+                shape = ConnectedShapes.Pill.inRow(index, kinds.size),
+                source = source,
+                pressed = pressed,
                 onClick = { onKind(kind) },
-                label = { Text(kind.name) },
-                modifier = Modifier.testTag("discover-kind-${kind.name.lowercase()}"),
+                modifier = Modifier.weight(width),
             )
         }
+    }
+}
+
+@Composable
+private fun KindToggle(
+    kind: Kind,
+    checked: Boolean,
+    shape: CornerBasedShape,
+    source: MutableInteractionSource,
+    pressed: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
+    val container by
+        animateColorAsState(
+            if (checked) colors.primaryContainer
+            else colors.surfaceVariant.copy(alpha = if (dark) 0.35f else 0.6f),
+            effects,
+        )
+    val content by
+        animateColorAsState(
+            if (checked) colors.onPrimaryContainer else colors.onSurfaceVariant,
+            effects,
+        )
+    Box(
+        modifier
+            .height(48.dp)
+            .clip(morphingShape(if (checked) PillShape else shape, pressed))
+            .background(container)
+            .toggleable(
+                checked,
+                interactionSource = source,
+                indication = null,
+                role = Role.Checkbox,
+                onValueChange = { onClick() },
+            )
+            .testTag("discover-kind-${kind.name.lowercase()}"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            kind.name,
+            color = content,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+        )
     }
 }
 

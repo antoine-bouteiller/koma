@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -80,7 +81,13 @@ class DiscoverTest {
         app.tap("discover-toggle-filters")
         app.node("discover-kind-manhwa").assertIsDisplayed()
         app.missing("discover-search")
-        app.tap("discover-toggle-search")
+        app.compose.mainClock.autoAdvance = false
+        app.node("discover-toggle-search").performClick()
+        app.compose.mainClock.advanceTimeBy(64)
+        app.has("discover-kind-manhwa")
+        app.missing("discover-search")
+        app.compose.mainClock.autoAdvance = true
+        app.awaitIdle()
         app.node("discover-search").assertIsDisplayed()
         app.missing("discover-kind-manhwa")
         app.tap("discover-toggle-search")
