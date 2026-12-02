@@ -191,6 +191,24 @@ class TitleTest {
     }
 
     @Test
+    fun `a tap lands on the Library the frame after Back from a title`() {
+        library(upsert(1, "reading"), upsert(2, "reading"))
+        app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "Solo Leveling"))
+        app.network.answer("$SERIES/2?schema=full", 200, fullSeries(2, "Pluto"))
+        app.launch()
+        app.tap("manga-1")
+        app.text("title-name", "Solo Leveling")
+        app.pauseClock()
+        app.node("back").performClick()
+        app.frames(limit = 3) { app.count("manga-2") > 0 }
+        app.pauseClock()
+        app.node("manga-2").performClick()
+        app.compose.mainClock.autoAdvance = true
+        app.awaitIdle()
+        app.text("title-name", "Pluto")
+    }
+
+    @Test
     fun `a title waits for its cover colors and reveals its final palette`() {
         library(upsert(1, "reading"))
         app.network.answer("$SERIES/1?schema=full", 200, fullSeries(1, "Solo Leveling"))

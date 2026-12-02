@@ -38,7 +38,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -411,17 +415,14 @@ internal fun KomaApp(container: AppContainer, opens: Flow<DownloadTarget>) {
         // its back stack, so it draws the latest screen.
         val entries =
             Tab.entries.associateWith { owner ->
-                rememberDecoratedNavEntries(stacks.getValue(owner), decorators) { key ->
-                    if (key is Route.Reader) {
-                        NavEntry(
-                            key,
-                            contentKey = "reader-${key.visit}",
-                            metadata = metadata { put(TabKey, owner) },
-                        ) {
-                            screen(owner, it as Route)
-                        }
-                    } else {
-                        NavEntry(key, metadata = metadata { put(TabKey, owner) }) {
+                val stack = stacks.getValue(owner)
+                rememberDecoratedNavEntries(stack, decorators) { key ->
+                    NavEntry(
+                        key,
+                        contentKey = key.contentKey,
+                        metadata = metadata { put(TabKey, owner) },
+                    ) {
+                        FreezeWhenLeaving(stack.none { k -> k.contentKey == key.contentKey }) {
                             screen(owner, it as Route)
                         }
                     }
@@ -462,6 +463,34 @@ internal fun KomaApp(container: AppContainer, opens: Flow<DownloadTarget>) {
                 }
                 UpdateDialog(updateModel)
             }
+        }
+    }
+}
+
+/**
+ * The key an entry's content is kept under: the route's, but a reader's across its chapters.
+ * Matches [NavEntry]'s default for other routes, so their saved state keeps its key.
+ */
+private val NavKey.contentKey: Any
+    get() = if (this is Route.Reader) "reader-$visit" else toString()
+
+/**
+ * Shows [content] until [leaving], then its last frame. NavDisplay draws a popped screen above the
+ * one returned to until the transition ends; frozen, it takes no taps from that screen.
+ */
+@Composable
+private fun FreezeWhenLeaving(leaving: Boolean, content: @Composable () -> Unit) {
+    val frame = rememberGraphicsLayer()
+    if (leaving) {
+        Box(Modifier.fillMaxSize().drawBehind { drawLayer(frame) })
+    } else {
+        Box(
+            Modifier.fillMaxSize().drawWithContent {
+                frame.record { this@drawWithContent.drawContent() }
+                drawLayer(frame)
+            }
+        ) {
+            content()
         }
     }
 }
