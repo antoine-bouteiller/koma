@@ -1,9 +1,5 @@
 package app.koma.updates
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,12 +42,6 @@ import app.koma.ui.TrackHeaderBackdrop
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 
-private enum class UpdatesDisplay {
-    Loading,
-    Empty,
-    Rows,
-}
-
 /** The chapters found on library titles, newest first. [onOpen] opens a title. */
 @Composable
 fun UpdatesView(
@@ -62,31 +52,15 @@ fun UpdatesView(
     val model = viewModel { UpdatesViewModel(container) }
     val rows = model.items.collectAsLazyPagingItems()
     val time by model.time.collectAsStateWithLifecycle()
-    val state =
-        when {
-            rows.itemCount > 0 -> UpdatesDisplay.Rows
-            rows.loadState.refresh is LoadState.NotLoading -> UpdatesDisplay.Empty
-            else -> UpdatesDisplay.Loading
-        }
-    val motion = MaterialTheme.motionScheme
-    AnimatedContent(
-        state,
-        transitionSpec = {
-            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
-        },
-        label = "updates",
-    ) { shown ->
-        when (shown) {
-            UpdatesDisplay.Rows -> ChapterList(rows, time, container.images, contentPadding, onOpen)
-            UpdatesDisplay.Empty ->
-                EmptyState(
-                    R.drawable.ic_notifications,
-                    "No new chapters",
-                    "New chapters of the titles you follow show up here.",
-                    Modifier.padding(contentPadding).testTag("empty-updates"),
-                )
-            UpdatesDisplay.Loading -> Unit
-        }
+    when {
+        rows.itemCount > 0 -> ChapterList(rows, time, container.images, contentPadding, onOpen)
+        rows.loadState.refresh is LoadState.NotLoading ->
+            EmptyState(
+                R.drawable.ic_notifications,
+                "No new chapters",
+                "New chapters of the titles you follow show up here.",
+                Modifier.padding(contentPadding).testTag("empty-updates"),
+            )
     }
 }
 
