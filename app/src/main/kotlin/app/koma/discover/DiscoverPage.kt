@@ -16,13 +16,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.paging.LoadState
 import androidx.paging.PagingData
+import androidx.paging.cachedIn
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
@@ -84,8 +87,10 @@ private fun DiscoverPage(
         NoTitles(padding)
         return
     }
+    val model = viewModel { DiscoverPageViewModel(load()) }
+    // The repository restarts the pages when either changes; the key restarts the grid with them.
     key(hideAdult, session) {
-        val items = remember { load() }.collectAsLazyPagingItems()
+        val items = model.items.collectAsLazyPagingItems()
         val shown =
             when {
                 items.itemCount > 0 -> PageContent.Grid
@@ -128,6 +133,11 @@ private enum class PageContent {
     Failed,
     Loading,
     Empty,
+}
+
+/** Keeps the pages loaded while the page is on its back stack. */
+private class DiscoverPageViewModel(load: Flow<PagingData<DiscoverItem>>) : ViewModel() {
+    val items = load.cachedIn(viewModelScope)
 }
 
 @Composable

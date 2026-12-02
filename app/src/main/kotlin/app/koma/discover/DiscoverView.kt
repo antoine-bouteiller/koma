@@ -72,6 +72,7 @@ import app.koma.data.LibraryRepository
 import app.koma.data.Media
 import app.koma.data.MediaRef
 import app.koma.data.Paged
+import app.koma.data.RecommendationSession
 import app.koma.ui.ConnectedShapes
 import app.koma.ui.CoverCard
 import app.koma.ui.GlassIconButton
@@ -120,13 +121,31 @@ private sealed interface Preview {
     data class Ready(val page: Paged<Media>) : Preview
 }
 
+/** What a row's preview depends on. */
+private data class PreviewKey(
+    val feed: Feed,
+    val kinds: Set<Kind>?,
+    val hideAdult: Boolean,
+    val session: RecommendationSession?,
+)
+
 private class DiscoverViewModel(private val discover: DiscoverRepository) : ViewModel() {
-    suspend fun preview(feed: Feed, kinds: Set<Kind>?): Preview =
-        try {
-            discover.preview(feed, kinds)?.let(Preview::Ready) ?: Preview.Hidden
-        } catch (_: IOException) {
-            if (feed == Feed.ForMe) Preview.Hidden else Preview.Failed
-        }
+    private val kept = mutableMapOf<PreviewKey, Preview>()
+
+    /** The last preview of [key] that loaded, shown again at once when its row comes back. */
+    fun kept(key: PreviewKey): Preview? = kept[key]
+
+    /** The fresh preview of [key]; a failure answers the kept one, if any. */
+    suspend fun preview(key: PreviewKey): Preview {
+        val fresh =
+            try {
+                discover.preview(key.feed, key.kinds)?.let(Preview::Ready) ?: Preview.Hidden
+            } catch (_: IOException) {
+                return kept[key] ?: if (key.feed == Feed.ForMe) Preview.Hidden else Preview.Failed
+            }
+        kept[key] = fresh
+        return fresh
+    }
 }
 
 @Composable
@@ -229,8 +248,7 @@ internal fun DiscoverView(
                 key(feed, selection, hideAdult, session) {
                     FeedRow(
                         model,
-                        feed,
-                        selection,
+                        PreviewKey(feed, selection, hideAdult, session),
                         container.images,
                         library,
                         { onFeed(feed, selection) },
@@ -413,18 +431,18 @@ private fun KindToggle(
 @Composable
 private fun FeedRow(
     model: DiscoverViewModel,
-    feed: Feed,
-    kinds: Set<Kind>?,
+    key: PreviewKey,
     images: ImageLoader,
     library: LibraryRepository?,
     onOpen: () -> Unit,
     onTitle: (MediaRef) -> Unit,
 ) {
-    var preview by remember { mutableStateOf<Preview>(Preview.Loading) }
+    val feed = key.feed
+    var preview by remember { mutableStateOf(model.kept(key) ?: Preview.Loading) }
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(attempt) {
-        preview = Preview.Loading
-        preview = model.preview(feed, kinds)
+        if (attempt > 0) preview = Preview.Loading
+        preview = model.preview(key)
     }
     when (val current = preview) {
         Preview.Hidden -> Unit

@@ -1,6 +1,9 @@
 package app.koma.discover
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -544,6 +547,100 @@ class DiscoverTest {
         for (prefix in listOf(TRENDING, TOP, POPULAR, FOR_ME)) {
             assertTrue(params(app.network.requested(prefix).last(), "not_content_rating").isEmpty())
         }
+    }
+
+    /** How many Discover rows show placeholders. */
+    private fun loadingRows(): Int =
+        app.compose
+            .onAllNodes(
+                SemanticsMatcher("a loading row") {
+                    it.config
+                        .getOrNull(SemanticsProperties.TestTag)
+                        ?.startsWith("discover-loading-") == true
+                }
+            )
+            .fetchSemanticsNodes()
+            .size
+
+    /** Opens [card]'s title, then comes back, checking every frame back with [each]. */
+    private fun visitAndReturn(card: String, each: () -> Unit, back: () -> Boolean) {
+        app.tap(card)
+        app.has("title-name")
+        app.pauseClock()
+        app.node("back").performClick()
+        app.frames(each = each, done = back)
+        app.awaitIdle()
+    }
+
+    @Test
+    fun `Discover rows come back at once and refresh in place`() {
+        var forMe: suspend () -> String = { "ForMe" }
+        app.backend =
+            FakeBackend().apply {
+                val titles = (Feed.entries.map { it.name } + "Fresh").associateWith { add(it, it) }
+                onDiscover = { feed, _, _ ->
+                    val title = if (feed == Feed.ForMe) forMe() else feed.name
+                    Paged(media(listOf(titles.getValue(title))), false)
+                }
+            }
+        openDiscover()
+        app.has("discover-card-ForMe")
+
+        val reply = CompletableDeferred<Unit>()
+        forMe = {
+            reply.await()
+            "Fresh"
+        }
+        visitAndReturn("discover-card-Trending", { assertEquals(0, loadingRows()) }) {
+            app.count("discover-card-ForMe") > 0
+        }
+        app.has("discover-card-ForMe")
+        app.compose.runOnIdle { reply.complete(Unit) }
+        app.has("discover-card-Fresh")
+        app.missing("discover-card-ForMe")
+
+        forMe = { throw IOException("Unreachable.") }
+        visitAndReturn("discover-card-Trending", { assertEquals(0, loadingRows()) }) {
+            app.count("discover-card-Fresh") > 0
+        }
+        app.has("discover-card-Fresh")
+        app.missing("discover-retry-for-me")
+    }
+
+    @Test
+    fun `a feed page and search results keep their pages and place after a title`() {
+        val backend =
+            FakeBackend(signedIn = false).apply {
+                val titles = (1..25).map { add("t$it", "Title $it") }
+                suspend fun paged(page: Int) =
+                    if (page == 1) Paged(media(titles.take(20)), true)
+                    else Paged(media(titles.drop(20)), false)
+                onDiscover = { _, _, page -> paged(page) }
+                onSearch = { _, _, page -> paged(page) }
+            }
+        app.backend = backend
+        openDiscover()
+        fun keepsPlace() {
+            app.node("discover-grid").performScrollToNode(hasTestTag("discover-card-t23"))
+            app.awaitIdle()
+            val left = app.node("discover-card-t23").getUnclippedBoundsInRoot()
+            fun lists() = backend.calls.filterNot { it.startsWith("details(") }
+            val calls = lists()
+            visitAndReturn("discover-card-t23", { assertEquals(0, app.loaders) }) {
+                app.count("discover-card-t23") > 0
+            }
+            assertEquals(left, app.node("discover-card-t23").getUnclippedBoundsInRoot())
+            assertEquals(calls, lists())
+        }
+
+        app.tap("discover-title-top")
+        keepsPlace()
+        app.back()
+        app.tap("discover-toggle-search")
+        app.node("discover-search").performTextInput("title")
+        app.node("discover-search").performImeAction()
+        app.awaitIdle()
+        keepsPlace()
     }
 
     private fun openDiscover() {

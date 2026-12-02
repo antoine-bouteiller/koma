@@ -3,6 +3,7 @@ package app.koma.history
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
+import androidx.paging.cachedIn
 import androidx.paging.insertSeparators
 import androidx.paging.map
 import app.koma.AppContainer
@@ -45,6 +46,7 @@ internal class HistoryViewModel(container: AppContainer) : ViewModel() {
                         }
                 }
             }
+            .cachedIn(viewModelScope)
 
     init {
         viewModelScope.launch {
