@@ -331,6 +331,19 @@ class LibraryUpdateTest {
     }
 
     @Test
+    fun `a chapter relisted under another scanlator is neither reported nor listed`() {
+        library()
+        app.network.answer(READING, 200, chapters(chapter("solo/1a", "Chapter 1", 1f, "Team A")))
+        app.launch()
+
+        app.network.answer(READING, 200, chapters(chapter("solo/1b", "Chapter 1", 1f, "Team B")))
+        pull()
+        assertEquals(emptyList<FoundChapters>(), app.found.last())
+        app.tap("tab-updates")
+        app.has("empty-updates")
+    }
+
+    @Test
     fun `a part chapter a later whole chapter outdates is neither counted, reported nor listed`() {
         library()
         app.network.answer(

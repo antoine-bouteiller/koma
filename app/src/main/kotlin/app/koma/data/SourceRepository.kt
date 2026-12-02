@@ -296,7 +296,9 @@ class SourceRepository(
     }
 
     /**
-     * Answers the chapters a stored list lacked, stored as found; none on the manga's first list.
+     * Answers the chapters a stored list lacked, stored as found; none on the manga's first list. A
+     * chapter listed under a new url takes over the row of a dropped chapter of its number,
+     * unfound.
      */
     private fun KomaDatabase.put(
         binding: Binding,
@@ -304,7 +306,14 @@ class SourceRepository(
         markFound: Boolean,
     ): List<SChapter> {
         val manga = ensureManga(binding)
-        val known = chapterQueries.urls(manga).executeAsList().toMutableSet()
+        val stored = chapterQueries.known(manga).executeAsList()
+        val known = stored.mapTo(mutableSetOf()) { it.url }
+        val urls = chapters.mapTo(mutableSetOf()) { it.url }
+        // Sources relist a chapter under a new url when its scanlator changes.
+        val dropped =
+            stored
+                .filter { it.url !in urls && it.number != null }
+                .groupByTo(mutableMapOf(), { it.number!! }, { it.url })
         val shown = withoutOutdatedParts(chapters).map { it.url }.toSet()
         val now = clock.millis()
         // Chapters are public, but their discovery belongs to the account that started the fetch.
@@ -314,7 +323,12 @@ class SourceRepository(
             val position = index.toLong()
             val outdated = if (chapter.url in shown) 0L else 1L
             val number = chapterNumber(chapter.chapter_number)
-            if (known.remove(chapter.url)) {
+            val row =
+                chapter.url.takeIf { it in known }
+                    ?: number?.let { dropped[it]?.removeFirstOrNull() }
+            if (row != null) {
+                known.remove(row)
+                if (row != chapter.url) chapterQueries.relink(chapter.url, manga, row)
                 chapterQueries.revise(
                     chapter.name,
                     chapter.scanlator,

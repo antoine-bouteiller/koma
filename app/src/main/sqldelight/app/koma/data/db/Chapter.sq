@@ -40,8 +40,8 @@ stored:
 SELECT c.url, c.name, c.scanlator, c.number, c.uploaded FROM chapter c
 JOIN source_manga s ON s.id = c.manga WHERE s.source = ? AND s.url = ? ORDER BY c.position;
 
-urls:
-SELECT url FROM chapter WHERE manga = ?;
+known:
+SELECT url, number FROM chapter WHERE manga = ?;
 
 remove:
 DELETE FROM chapter WHERE manga = ? AND url = ?;
@@ -50,6 +50,9 @@ DELETE FROM chapter WHERE manga = ? AND url = ?;
 revise:
 UPDATE chapter SET name = ?, scanlator = ?, number = ?, uploaded = ?, position = ?, outdated = ?
 WHERE manga = ? AND url = ?;
+
+relink:
+UPDATE chapter SET url = :new_url WHERE manga = ? AND url = :old_url;
 
 put:
 INSERT INTO chapter (name, scanlator, number, uploaded, position, outdated, manga, url, found_at)
