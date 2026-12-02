@@ -1,6 +1,5 @@
 ---
 title: Koma
-kind: umbrella
 status: amended
 author: Antoine Bouteiller
 date: 2026-11-29
