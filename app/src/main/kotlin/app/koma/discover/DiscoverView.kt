@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -57,6 +58,7 @@ import app.koma.data.MediaRef
 import app.koma.data.Paged
 import app.koma.ui.CoverCard
 import app.koma.ui.GlassIconButton
+import app.koma.ui.GlassSplitButton
 import app.koma.ui.HeaderAction
 import app.koma.ui.LIBRARY_STATUSES
 import app.koma.ui.TrackHeaderBackdrop
@@ -122,19 +124,29 @@ internal fun DiscoverView(
     var query by rememberSaveable { mutableStateOf("") }
     val selection = selected.takeIf { it.isNotEmpty() }?.toSet()
     HeaderAction {
-        GlassIconButton(
-            R.drawable.ic_filter_list,
-            contentDescription =
-                if (panel == DiscoverPanel.Filters) "Hide filters" else "Show filters",
-            onClick = { panel = DiscoverPanel.Filters.takeUnless { it == panel } },
-            modifier = Modifier.testTag("discover-toggle-filters"),
-        )
-        GlassIconButton(
-            R.drawable.ic_search,
-            contentDescription =
-                if (panel == DiscoverPanel.Search) "Hide search" else "Show search",
-            onClick = { panel = DiscoverPanel.Search.takeUnless { it == panel } },
-            modifier = Modifier.testTag("discover-toggle-search"),
+        GlassSplitButton(
+            listOf<@Composable (CornerBasedShape) -> Unit>(
+                { shape ->
+                    GlassIconButton(
+                        R.drawable.ic_filter_list,
+                        contentDescription =
+                            if (panel == DiscoverPanel.Filters) "Hide filters" else "Show filters",
+                        onClick = { panel = DiscoverPanel.Filters.takeUnless { it == panel } },
+                        modifier = Modifier.testTag("discover-toggle-filters"),
+                        shape = shape,
+                    )
+                },
+                { shape ->
+                    GlassIconButton(
+                        R.drawable.ic_search,
+                        contentDescription =
+                            if (panel == DiscoverPanel.Search) "Hide search" else "Show search",
+                        onClick = { panel = DiscoverPanel.Search.takeUnless { it == panel } },
+                        modifier = Modifier.testTag("discover-toggle-search"),
+                        shape = shape,
+                    )
+                },
+            )
         )
     }
     val accessory =

@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -82,6 +83,7 @@ import app.koma.data.ListStatus
 import app.koma.data.MediaRef
 import app.koma.ui.ConnectedShapes
 import app.koma.ui.GlassIconButton
+import app.koma.ui.GlassSplitButton
 import app.koma.ui.HeaderAction
 import app.koma.ui.LIBRARY_STATUSES
 import app.koma.ui.LibraryStatus
@@ -133,15 +135,22 @@ private fun TitleContent(
     val canFilter = state.scanlators.isNotEmpty()
     if (canDownload || canFilter) {
         HeaderAction {
-            if (canDownload) BulkDownload(model)
-            if (canFilter) {
-                GlassIconButton(
-                    R.drawable.ic_filter_list,
-                    contentDescription = "Scanlators",
-                    onClick = { filtering = true },
-                    modifier = Modifier.testTag("title-scanlators"),
-                )
-            }
+            GlassSplitButton(
+                buildList<@Composable (CornerBasedShape) -> Unit> {
+                    if (canDownload) add { shape -> BulkDownload(model, shape) }
+                    if (canFilter) {
+                        add { shape ->
+                            GlassIconButton(
+                                R.drawable.ic_filter_list,
+                                contentDescription = "Scanlators",
+                                onClick = { filtering = true },
+                                modifier = Modifier.testTag("title-scanlators"),
+                                shape = shape,
+                            )
+                        }
+                    }
+                }
+            )
         }
     }
     TrackHeaderBackdrop(list)

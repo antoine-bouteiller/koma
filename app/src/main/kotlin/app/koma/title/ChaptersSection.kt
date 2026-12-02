@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -182,7 +183,7 @@ private val BULK_DOWNLOADS: List<Triple<String, String, Int?>> =
 
 /** The header's menu of unread batches to download. */
 @Composable
-internal fun BulkDownload(model: TitleViewModel) {
+internal fun BulkDownload(model: TitleViewModel, shape: CornerBasedShape) {
     var open by remember { mutableStateOf(false) }
     Box {
         GlassIconButton(
@@ -190,6 +191,7 @@ internal fun BulkDownload(model: TitleViewModel) {
             contentDescription = "Download chapters",
             onClick = { open = true },
             modifier = Modifier.testTag("chapters-download"),
+            shape = shape,
         )
         DropdownMenu(open, onDismissRequest = { open = false }) {
             for ((tag, label, count) in BULK_DOWNLOADS) {
