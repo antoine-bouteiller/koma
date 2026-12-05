@@ -83,7 +83,7 @@ WITH counts AS (
 SELECT counts.media_id, counts.unread, c.url AS next_url, counts.unmatched, counts.hiatus FROM counts
 LEFT JOIN chapter c ON c.manga = counts.manga AND c.position = counts.next_position;
 
--- Found chapters the title still shows, including ones already read.
+-- Found chapters the title still shows and has not read.
 -- Keep the found-chapter index as the outer scan rather than sorting the whole library.
 CREATE VIEW found_chapter AS
 SELECT c.found_at, c.position, c.url, c.name,
@@ -92,9 +92,12 @@ FROM chapter c
 CROSS JOIN binding b ON b.manga = c.manga
 JOIN library_entry e ON e.backend = b.backend AND e.media_id = b.media_id
 JOIN media m ON m.backend = b.backend AND m.id = b.media_id
-WHERE c.found_at IS NOT NULL AND c.outdated = 0 AND m.gone = 0 AND NOT EXISTS (
-  SELECT 1 FROM excluded_scanlator x WHERE x.backend = b.backend AND x.media_id = b.media_id AND x.scanlator = c.scanlator
-);
+LEFT JOIN pending_write p ON p.backend = e.backend AND p.media_id = e.media_id
+WHERE c.found_at IS NOT NULL AND c.outdated = 0 AND m.gone = 0
+  AND (c.number IS NULL OR c.number > max(coalesce(e.progress, 0.0), coalesce(p.progress, 0.0)))
+  AND NOT EXISTS (
+    SELECT 1 FROM excluded_scanlator x WHERE x.backend = b.backend AND x.media_id = b.media_id AND x.scanlator = c.scanlator
+  );
 
 countUpdates:
 SELECT count(*) FROM found_chapter WHERE backend = ?;

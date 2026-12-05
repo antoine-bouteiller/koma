@@ -89,8 +89,7 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
                 .setName("New chapters")
                 .build()
         )
-        val report = container.updater.refresh(::show)
-        if (report.found.isNotEmpty()) notifyFound(notifications, report.found)
+        val report = container.updater.refresh(::show) { notifyFound(notifications, it) }
         if (report.unmatched.isNotEmpty()) notifyUnmatched(notifications, report.unmatched)
         return Result.success()
     }
@@ -99,15 +98,16 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
         notifications: NotificationManagerCompat,
         id: Int,
         notification: Notification,
-    ) {
+    ): Boolean {
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                     PackageManager.PERMISSION_GRANTED
         ) {
-            return
+            return false
         }
         notifications.notify(id, notification)
+        return true
     }
 
     private fun open(): PendingIntent? =
@@ -117,7 +117,16 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
                 PendingIntent.getActivity(applicationContext, 0, it, PendingIntent.FLAG_IMMUTABLE)
             }
 
-    private fun notifyFound(notifications: NotificationManagerCompat, found: List<FoundChapters>) {
+    private fun notifyFound(
+        notifications: NotificationManagerCompat,
+        found: List<FoundChapters>,
+    ): Boolean {
+        if (
+            !notifications.areNotificationsEnabled() ||
+                notifications.getNotificationChannelCompat(FOUND_CHANNEL)?.importance ==
+                    NotificationManagerCompat.IMPORTANCE_NONE
+        )
+            return false
         val total = found.sumOf { it.chapters.size }
         val count = if (total == 1) "1 new chapter" else "$total new chapters"
         val lines = found.joinToString("\n") { "${it.title}: ${it.chapters.joinToString(", ")}" }
@@ -130,7 +139,7 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
                 .setContentIntent(open())
                 .setAutoCancel(true)
                 .build()
-        post(notifications, FOUND_NOTIFICATION, notification)
+        return post(notifications, FOUND_NOTIFICATION, notification)
     }
 
     private fun notifyUnmatched(notifications: NotificationManagerCompat, titles: List<String>) {

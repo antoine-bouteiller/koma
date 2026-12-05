@@ -180,9 +180,14 @@ class AppHarness : TestRule {
                     if (update?.isActive != true) {
                         update =
                             MainScope().launch {
-                                val report = built.updater.refresh(libraryUpdates::add)
+                                var posted = emptyList<FoundChapters>()
+                                val report =
+                                    built.updater.refresh(libraryUpdates::add) {
+                                        posted = it
+                                        true
+                                    }
                                 unmatched += report.unmatched
-                                found += report.found
+                                found += posted
                             }
                     }
                 },

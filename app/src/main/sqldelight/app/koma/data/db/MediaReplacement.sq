@@ -50,6 +50,12 @@ UPDATE OR IGNORE excluded_scanlator SET media_id = :survivor WHERE backend = :ba
 deleteExcluded:
 DELETE FROM excluded_scanlator WHERE backend = ? AND media_id = ?;
 
+replaceChapterAlerts:
+UPDATE OR IGNORE chapter_alert SET media_id = :survivor WHERE backend = :backend AND media_id = :old;
+
+deleteChapterAlerts:
+DELETE FROM chapter_alert WHERE backend = ? AND media_id = ?;
+
 mergePending:
 INSERT OR REPLACE INTO pending_write (backend,media_id,status,progress,score,revision,queued_at)
 SELECT o.backend, :survivor, coalesce(s.status, o.status),

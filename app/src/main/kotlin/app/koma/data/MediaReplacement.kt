@@ -23,6 +23,8 @@ internal fun KomaDatabase.replaceMedia(from: MediaRef, to: MediaRef) {
         deleteBinding(backend, old.id)
         replaceExcluded(survivor.id, backend, old.id)
         deleteExcluded(backend, old.id)
+        replaceChapterAlerts(survivor.id, backend, old.id)
+        deleteChapterAlerts(backend, old.id)
         mergePending(survivor.id, backend, old.id)
         deletePending(backend, old.id)
         replaceMode(survivor.id, backend, old.id)

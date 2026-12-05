@@ -1,5 +1,6 @@
 package app.koma.data
 
+import eu.kanade.tachiyomi.source.model.SChapter
 import java.time.Clock
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
@@ -24,7 +25,7 @@ data class ChapterUpdate(val title: String, val position: Int, val total: Int) :
 /** The chapters an update found on [title], by their source's names, in its order. */
 data class FoundChapters(val title: String, val chapters: List<String>)
 
-/** What an update reports, in library order: the titles no source bound, and the chapters found. */
+/** The titles no source bound and the chapters eligible for a new notification. */
 data class UpdateReport(val unmatched: List<String>, val found: List<FoundChapters>)
 
 /**
@@ -75,28 +76,33 @@ class LibraryUpdater(
     }
 
     /**
-     * What a pull on the library runs: [sync], then [updateChapters] once the library synced.
-     * Announces each step to [onStep].
+     * Syncs the library before updating chapters. [postFound] returns whether it posted an alert.
      */
-    suspend fun refresh(onStep: suspend (UpdateStep) -> Unit = {}): UpdateReport {
+    suspend fun refresh(
+        onStep: suspend (UpdateStep) -> Unit = {},
+        postFound: (List<FoundChapters>) -> Boolean = { false },
+    ): UpdateReport {
         onStep(UpdateStep.Sync)
-        return if (sync()) updateChapters(onStep) else UpdateReport(emptyList(), emptyList())
+        return if (sync()) updateChapters(onStep, postFound)
+        else UpdateReport(emptyList(), emptyList())
     }
 
     /**
      * Announces each title to [onTitle] before loading its chapters, counting only the titles it
      * fetches or binds: an unfollowed title with a stored list is left out. A title whose chapters
-     * fail to load is skipped. Found chapters of hidden scanlators, and outdated part chapters, go
-     * unreported.
+     * fail to load is skipped.
      */
-    suspend fun updateChapters(onTitle: suspend (ChapterUpdate) -> Unit = {}): UpdateReport {
+    suspend fun updateChapters(
+        onTitle: suspend (ChapterUpdate) -> Unit = {},
+        postFound: (List<FoundChapters>) -> Boolean = { false },
+    ): UpdateReport {
         val none = UpdateReport(emptyList(), emptyList())
         val generation = store.generation
         if (sources.count == 0) return none
         val items =
             library.library.first().items.filter { it.media.kind != Kind.Novel && scanned(it) }
         val unmatched = mutableListOf<String>()
-        val found = mutableListOf<FoundChapters>()
+        val found = mutableListOf<Pair<Media, List<SChapter>>>()
         for ((index, item) in items.withIndex()) {
             if (generation != store.generation) return none
             onTitle(ChapterUpdate(item.media.title, index + 1, items.size))
@@ -104,14 +110,48 @@ class LibraryUpdater(
                 val chapters = update(item.media.ref, refresh = item.status in FOLLOWED, generation)
                 when {
                     chapters == null -> unmatched += item.media.title
-                    chapters.isNotEmpty() -> found += FoundChapters(item.media.title, chapters)
+                    chapters.isNotEmpty() -> found += item.media to chapters
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {}
         }
-        store.write(generation) { metaQueries.put(CHAPTERS_UPDATED, clock.millis().toString()) }
-        return UpdateReport(unmatched, found)
+        return store.write {
+            if (generation != store.generation) return@write none
+            metaQueries.put(CHAPTERS_UPDATED, clock.millis().toString())
+            UpdateReport(unmatched, notifyNewChapters(found, postFound))
+        }
+    }
+
+    private fun KomaDatabase.notifyNewChapters(
+        found: List<Pair<Media, List<SChapter>>>,
+        postFound: (List<FoundChapters>) -> Boolean,
+    ): List<FoundChapters> {
+        val numbered = mutableSetOf<Pair<MediaRef, Double>>()
+        val report = found.mapNotNull { (media, chapters) ->
+            val target = canonical(media.ref)
+            val progress = storedProgress(target)
+            val names = chapters.mapNotNull { chapter ->
+                val number = chapterNumber(chapter.chapter_number)
+                val include =
+                    when {
+                        isChapterRead(number, progress) -> false
+                        number == null -> true
+                        chapterAlertQueries
+                            .notified(target.backend.name, target.id, number)
+                            .executeAsOneOrNull() != null -> false
+                        else -> numbered.add(target to number)
+                    }
+                chapter.name.takeIf { include }
+            }
+            if (names.isEmpty()) null else FoundChapters(media.title, names)
+        }
+        if (report.isNotEmpty() && postFound(report)) {
+            for ((target, number) in numbered) {
+                chapterAlertQueries.record(target.backend.name, target.id, number)
+            }
+        }
+        return report
     }
 
     /** Whether an update fetches the title's chapters, or searches a source for it. */
@@ -121,8 +161,8 @@ class LibraryUpdater(
         return !sources.listed(binding)
     }
 
-    /** The names of the chapters found on the title; null when no source binds it. */
-    private suspend fun update(ref: MediaRef, refresh: Boolean, generation: Int): List<String>? {
+    /** The visible releases found on the title; null when no source binds it. */
+    private suspend fun update(ref: MediaRef, refresh: Boolean, generation: Int): List<SChapter>? {
         val stored = sources.binding(ref).first()
         val binding = stored ?: sources.resolve(media.loadDetails(ref)) ?: return null
         if (store.generation != generation) return emptyList()
@@ -132,8 +172,8 @@ class LibraryUpdater(
         if (found.isEmpty()) return emptyList()
         val excluded = sources.excludedScanlators(ref).first()
         val shown = withoutOutdatedParts(sources.chapters(binding).orEmpty()).map { it.url }.toSet()
-        return found
-            .filter { it.url in shown && (it.scanlator == null || it.scanlator !in excluded) }
-            .map { it.name }
+        return found.filter {
+            it.url in shown && (it.scanlator == null || it.scanlator !in excluded)
+        }
     }
 }

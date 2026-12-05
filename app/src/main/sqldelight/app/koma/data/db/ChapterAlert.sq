@@ -1,0 +1,13 @@
+CREATE TABLE chapter_alert (
+  backend TEXT NOT NULL, media_id TEXT NOT NULL, number REAL NOT NULL,
+  PRIMARY KEY (backend, media_id, number)
+);
+
+notified:
+SELECT number FROM chapter_alert WHERE backend = ? AND media_id = ? AND number = ?;
+
+record:
+INSERT OR IGNORE INTO chapter_alert (backend, media_id, number) VALUES (?, ?, ?);
+
+clear:
+DELETE FROM chapter_alert;

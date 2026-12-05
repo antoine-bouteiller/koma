@@ -307,6 +307,61 @@ class LibraryUpdateTest {
     }
 
     @Test
+    fun `another scanlator's release of a read chapter is neither listed nor reported`() {
+        library()
+        app.network.answer(
+            CHANGES,
+            200,
+            changes("c1", false, upsert(1, "reading", progress = 1), upsert(2, "completed")),
+        )
+        app.network.answer(READING, 200, chapters(chapter("solo/1a", "Chapter 1", 1f, "Team A")))
+        app.launch()
+
+        app.network.answer(
+            READING,
+            200,
+            chapters(
+                chapter("solo/2", "Chapter 2", 2f, "Team B"),
+                chapter("solo/1b", "Chapter 1", 1f, "Team B"),
+                chapter("solo/1a", "Chapter 1", 1f, "Team A"),
+            ),
+        )
+        pull()
+        assertEquals(listOf(FoundChapters("Solo Leveling", listOf("Chapter 2"))), app.found.last())
+
+        app.tap("tab-updates")
+        app.has("update-1:solo/2")
+        app.missing("update-1:solo/1b")
+    }
+
+    @Test
+    fun `unread chapters notify only once across scanlators and launches`() {
+        library()
+        app.launch()
+
+        val first = chapter("solo/1", "Chapter 1", 1f)
+        val original = chapter("solo/2a", "Chapter 2", 2f, "Team A")
+        app.network.answer(READING, 200, chapters(original, first))
+        pull()
+        assertEquals(listOf(FoundChapters("Solo Leveling", listOf("Chapter 2"))), app.found.last())
+
+        app.reload()
+        app.network.answer(
+            READING,
+            200,
+            chapters(
+                chapter("solo/3a", "Chapter 3", 3f, "Team A"),
+                chapter("solo/3b", "Chapter 3", 3f, "Team B"),
+                chapter("solo/2b", "Chapter 2", 2f, "Team B"),
+                original,
+                first,
+            ),
+        )
+        pull()
+        assertEquals(listOf(FoundChapters("Solo Leveling", listOf("Chapter 3"))), app.found.last())
+    }
+
+    @Test
     fun `chapters of a hidden scanlator are neither reported nor listed`() {
         library()
         app.network.answer(READING, 200, chapters(chapter("solo/1", "Chapter 1", 1f, "Team Z")))
@@ -387,21 +442,26 @@ class LibraryUpdateTest {
     }
 
     @Test
-    fun `a chapter a title's pull adds is listed without a report`() {
+    fun `a title pull lists a release without suppressing a later notification`() {
         library()
         app.launch()
         app.tap("manga-1")
-        app.network.answer(
-            READING,
-            200,
-            chapters(chapter("solo/2", "Chapter 2", 2f), chapter("solo/1", "Chapter 1", 1f)),
-        )
+        val first = chapter("solo/1", "Chapter 1", 1f)
+        val original = chapter("solo/2a", "Chapter 2", 2f, "Team A")
+        app.network.answer(READING, 200, chapters(original, first))
         app.node("title-content").performTouchInput { swipeDown(top + height / 4, bottom) }
         app.awaitIdle()
 
         assertEquals(listOf(emptyList<FoundChapters>()), app.found)
+        app.back()
         app.tap("tab-updates")
-        app.has("update-1:solo/2")
+        app.has("update-1:solo/2a")
+        app.tap("tab-library")
+
+        val alternate = chapter("solo/2b", "Chapter 2", 2f, "Team B")
+        app.network.answer(READING, 200, chapters(alternate, original, first))
+        pull()
+        assertEquals(listOf(FoundChapters("Solo Leveling", listOf("Chapter 2"))), app.found.last())
     }
 
     @Test
