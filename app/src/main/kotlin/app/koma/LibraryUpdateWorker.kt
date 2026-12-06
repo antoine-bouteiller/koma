@@ -132,7 +132,7 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
         val lines = found.joinToString("\n") { "${it.title}: ${it.chapters.joinToString(", ")}" }
         val notification =
             NotificationCompat.Builder(applicationContext, FOUND_CHANNEL)
-                .setSmallIcon(R.drawable.ic_notifications)
+                .setSmallIcon(R.drawable.ic_stat_koma)
                 .setContentTitle(count)
                 .setContentText(found.joinToString(", ") { it.title })
                 .setStyle(NotificationCompat.BigTextStyle().bigText(lines))
@@ -146,7 +146,7 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
         val count = if (titles.size == 1) "1 title" else "${titles.size} titles"
         val notification =
             NotificationCompat.Builder(applicationContext, UNMATCHED_CHANNEL)
-                .setSmallIcon(R.drawable.ic_error)
+                .setSmallIcon(R.drawable.ic_stat_koma)
                 .setContentTitle("No source found for $count")
                 .setContentText(titles.joinToString(", "))
                 .setStyle(NotificationCompat.BigTextStyle().bigText(titles.joinToString("\n")))
@@ -163,7 +163,7 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
     private fun progress(step: UpdateStep): Notification {
         val builder =
             NotificationCompat.Builder(applicationContext, CHANNEL)
-                .setSmallIcon(R.drawable.ic_refresh)
+                .setSmallIcon(R.drawable.ic_stat_koma)
                 .setContentIntent(open())
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

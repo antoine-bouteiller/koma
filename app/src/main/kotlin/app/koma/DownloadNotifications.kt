@@ -133,7 +133,7 @@ internal class DownloadNotifications(private val context: Context) {
             target.name,
             0,
             NotificationCompat.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_download)
+                .setSmallIcon(R.drawable.ic_stat_koma)
                 .setContentTitle(title)
                 .setContentText("$detail · $count")
                 .setContentIntent(open)
