@@ -31,6 +31,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -72,6 +73,43 @@ class AutomaticDownloadRefreshTest {
     fun `a library refresh queues only new shown unread chapters in reading order`() {
         launch()
         discover { app.work { app.container.updater.refresh() } }
+    }
+
+    @Test
+    fun `a relisted chapter replaces its downloaded copy even with automatic downloads off`() {
+        launch()
+        app.network.answer(listing, 200, chapters(chapter("old", "First", 1f, "Team A")))
+        app.network.answer("$TEST_SOURCE/chapter/old", 200, """["$TEST_SOURCE/img/old"]""")
+        app.network.answer("$TEST_SOURCE/img/old", 200, "old page".toByteArray(), "image/png")
+        val downloads = app.container.downloads
+        val binding = app.work {
+            downloads.updateSettings { it.copy(autoDownloadNew = false) }
+            app.container.updater.refresh()
+            checkNotNull(app.container.sources.binding(ref).first())
+        }
+        val original = DownloadKey(binding, "old")
+        val replacement = DownloadKey(binding, "new")
+        val oldPage = app.work {
+            downloads.enqueue(listOf(DownloadRequest(original, "Series", "First")))
+            app.container.runChapterDownloads()
+            checkNotNull(downloads.localPages(original)).use { it.pages.single() }
+        }
+
+        app.network.answer(listing, 200, chapters(chapter("new", "First", 1f, "Team B")))
+        app.network.answer("$TEST_SOURCE/chapter/new", 200, """["$TEST_SOURCE/img/new"]""")
+        app.network.answer("$TEST_SOURCE/img/new", 200, "new page".toByteArray(), "image/png")
+        app.work { app.container.updater.refresh() }
+
+        assertEquals(listOf("new"), queued())
+        assertFalse(oldPage.exists())
+        assertEquals(2, app.downloadsScheduled.get())
+        app.work {
+            app.container.runChapterDownloads()
+            assertEquals(
+                "new page",
+                downloads.localPages(replacement)?.use { it.pages.single().readText() },
+            )
+        }
     }
 
     @Test

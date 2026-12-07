@@ -10,9 +10,11 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import java.time.Clock
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** The source manga behind a media: [source] is Mihon's `Source.id`. */
 data class Binding(val source: Long, val mangaUrl: String, val title: String)
@@ -201,19 +203,24 @@ class SourceRepository(
                     .getMangaUpdate(manga, emptyList(), fetchDetails = false, fetchChapters = true)
                     .chapters
                     .distinctBy { it.url }
-            val (found, added) =
+            val (changes, added) =
                 store.write {
                     val current = generation == store.generation
-                    val found = put(binding, chapters, markFound = current)
+                    val changes = put(binding, chapters, markFound = current)
                     val added =
                         current &&
                             ref != null &&
-                            found.isNotEmpty() &&
-                            enqueueNewChapters(canonical(ref), binding, chapters, found)
-                    found to added
+                            changes.found.isNotEmpty() &&
+                            enqueueNewChapters(canonical(ref), binding, chapters, changes.found)
+                    changes to (added || changes.queuedReplacement)
                 }
-            if (added) downloads?.requestWork()
-            Loaded(chapters, found)
+            if (changes.removedCopies.isNotEmpty() || added) {
+                withContext(NonCancellable) {
+                    changes.removedCopies.forEach { downloads?.discardRemovedCopy(it) }
+                    if (added) downloads?.requestWork()
+                }
+            }
+            Loaded(chapters, changes.found)
         }
     }
 
@@ -295,16 +302,18 @@ class SourceRepository(
         return null
     }
 
-    /**
-     * Answers the chapters a stored list lacked, stored as found; none on the manga's first list. A
-     * chapter listed under a new url takes over the row of a dropped chapter of its number,
-     * unfound.
-     */
+    private class ChapterChanges(
+        val found: List<SChapter>,
+        val queuedReplacement: Boolean,
+        val removedCopies: List<String>,
+    )
+
+    /** A new URL taking over a dropped chapter's row is not a discovery. */
     private fun KomaDatabase.put(
         binding: Binding,
         chapters: List<SChapter>,
         markFound: Boolean,
-    ): List<SChapter> {
+    ): ChapterChanges {
         val manga = ensureManga(binding)
         val stored = chapterQueries.known(manga).executeAsList()
         val known = stored.mapTo(mutableSetOf()) { it.url }
@@ -319,6 +328,8 @@ class SourceRepository(
         // Chapters are public, but their discovery belongs to the account that started the fetch.
         val foundAt = now.takeIf { markFound && listed(binding) }
         val found = mutableListOf<SChapter>()
+        val removedCopies = mutableListOf<String>()
+        val replacements = mutableListOf<DownloadRequest>()
         chapters.forEachIndexed { index, chapter ->
             val position = index.toLong()
             val outdated = if (chapter.url in shown) 0L else 1L
@@ -328,7 +339,15 @@ class SourceRepository(
                     ?: number?.let { dropped[it]?.removeFirstOrNull() }
             if (row != null) {
                 known.remove(row)
-                if (row != chapter.url) chapterQueries.relink(chapter.url, manga, row)
+                if (row != chapter.url) {
+                    chapterQueries.relink(chapter.url, manga, row)
+                    val attempt =
+                        downloads?.removeDownloadedInTransaction(this, DownloadKey(binding, row))
+                    if (attempt != null) {
+                        removedCopies += attempt
+                        replacements += DownloadRequest(binding, chapter)
+                    }
+                }
                 chapterQueries.revise(
                     chapter.name,
                     chapter.scanlator,
@@ -356,7 +375,9 @@ class SourceRepository(
         }
         known.forEach { chapterQueries.remove(manga, it) }
         chapterQueries.list(now, manga)
-        return found
+        val queuedReplacement =
+            downloads?.enqueueInTransaction(this, replacements, retryFailed = true) == true
+        return ChapterChanges(found, queuedReplacement, removedCopies)
     }
 
     private fun KomaDatabase.ensureManga(binding: Binding): Long {
