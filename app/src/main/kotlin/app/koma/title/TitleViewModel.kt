@@ -101,8 +101,10 @@ class TitleViewModel(private val container: AppContainer, private val ref: Media
                         scanlators = scanlators(read, excluded),
                     )
             }
-            .combine(container.downloads.entries()) { screen, downloads ->
-                screen.copy(chapters = downloadedChapters(screen.chapters, downloads))
+            .combine(
+                combine(container.downloads.entries(), container.downloads.activeProgress, ::Pair)
+            ) { screen, (downloads, progress) ->
+                screen.copy(chapters = downloadedChapters(screen.chapters, downloads, progress))
             }
             // Stops watching the store once the screen is gone, as one model is kept per title.
             .stateIn(

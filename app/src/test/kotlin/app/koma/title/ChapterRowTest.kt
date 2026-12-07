@@ -2,6 +2,12 @@ package app.koma.title
 
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.koma.data.Backend
+import app.koma.data.Binding
+import app.koma.data.ChapterDownloadProgress
+import app.koma.data.DownloadEntry
+import app.koma.data.DownloadKey
+import app.koma.data.DownloadRequest
+import app.koma.data.DownloadStatus
 import app.koma.data.KomaDatabase
 import app.koma.data.ListEntry
 import app.koma.data.ListStatus
@@ -82,6 +88,43 @@ class ChapterRowTest {
         val shown = shownChapters(chapters, setOf("Y")) as Chapters.Bound
         assertEquals(emptyList<ChapterRow>(), shown.chapters)
         assertEquals("Every chapter is filtered out.", shown.note)
+    }
+
+    @Test
+    fun `only the downloading row of the active transfer shows its page fraction`() {
+        val binding = Binding(77, "a", "A")
+        val chapters =
+            Chapters.Bound(
+                listOf("1", "2", "3").map { ChapterRow(it, "Chapter $it", null, null) },
+                changeable = false,
+                note = null,
+                binding = binding,
+            )
+        fun request(key: String) = DownloadRequest(DownloadKey(binding, key), "A", "Chapter $key")
+        val entries =
+            listOf(
+                DownloadEntry(request("1"), DownloadStatus.Downloading),
+                DownloadEntry(request("2"), DownloadStatus.Waiting),
+            )
+        fun fractions(progress: ChapterDownloadProgress?) =
+            (downloadedChapters(chapters, entries, progress) as Chapters.Bound).chapters.map {
+                it.downloadFraction
+            }
+
+        assertEquals(
+            listOf(0.25f, null, null),
+            fractions(ChapterDownloadProgress("x", request("1"), storedPages = 1, totalPages = 4)),
+        )
+        assertEquals(
+            listOf(null, null, null),
+            fractions(
+                ChapterDownloadProgress("x", request("1"), storedPages = 0, totalPages = null)
+            ),
+        )
+        assertEquals(
+            listOf(null, null, null),
+            fractions(ChapterDownloadProgress("x", request("2"), storedPages = 1, totalPages = 4)),
+        )
     }
 
     @Test

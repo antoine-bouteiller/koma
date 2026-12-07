@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import app.koma.R
 import app.koma.data.Binding
 import app.koma.data.Candidate
+import app.koma.data.ChapterDownloadProgress
 import app.koma.data.DownloadEntry
 import app.koma.data.DownloadKey
 import app.koma.data.DownloadRequest
@@ -101,6 +102,8 @@ data class ChapterRow(
     val page: Int? = null,
     /** The state of this chapter's offline copy. */
     val download: DownloadStatus = DownloadStatus.NotDownloaded,
+    /** From 0 to 1 while [download] is downloading; null before the page list is known. */
+    val downloadFraction: Float? = null,
 )
 
 /** A source manga the title can be bound to. */
@@ -145,16 +148,34 @@ fun skipsAhead(row: ChapterRow, next: ChapterRow?): Boolean {
     return number > nextNumber
 }
 
-/** [chapters] with each row's offline state from the [downloads] of its own source manga. */
-fun downloadedChapters(chapters: Chapters?, downloads: List<DownloadEntry>): Chapters? {
+/**
+ * [chapters] with each row's offline state from the [downloads] of its own source manga, and the
+ * active transfer's [progress].
+ */
+fun downloadedChapters(
+    chapters: Chapters?,
+    downloads: List<DownloadEntry>,
+    progress: ChapterDownloadProgress?,
+): Chapters? {
     if (chapters !is Chapters.Bound) return chapters
     val binding = chapters.binding ?: return chapters
     val states = downloads.associate { it.request.key to it.status }
     return chapters.copy(
         chapters =
             chapters.chapters.map {
+                val key = DownloadKey(binding, it.key)
+                val status = states[key] ?: DownloadStatus.NotDownloaded
+                val current = progress?.takeIf { p ->
+                    status == DownloadStatus.Downloading && p.request.key == key
+                }
                 it.copy(
-                    download = states[DownloadKey(binding, it.key)] ?: DownloadStatus.NotDownloaded
+                    download = status,
+                    downloadFraction =
+                        current?.let { c ->
+                            c.totalPages
+                                ?.takeIf { t -> t > 0 }
+                                ?.let { t -> c.storedPages / t.toFloat() }
+                        },
                 )
             }
     )

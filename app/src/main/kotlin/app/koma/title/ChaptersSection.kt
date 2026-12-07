@@ -1,6 +1,7 @@
 package app.koma.title
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -217,8 +218,9 @@ private fun DownloadAction(chapter: ChapterRow, model: TitleViewModel) {
             DownloadButton("Download", R.drawable.ic_download_circle, tag) {
                 model.download(chapter)
             }
-        DownloadStatus.Waiting -> DownloadProgress(tag, active = false)
-        DownloadStatus.Downloading -> DownloadProgress(tag, active = true)
+        DownloadStatus.Waiting -> DownloadProgress(tag, active = false, fraction = null)
+        DownloadStatus.Downloading ->
+            DownloadProgress(tag, active = true, fraction = chapter.downloadFraction)
         DownloadStatus.Failed ->
             DownloadButton("Retry", R.drawable.ic_error, tag, MaterialTheme.colorScheme.error) {
                 model.retryDownload(chapter)
@@ -257,7 +259,7 @@ private fun DownloadButton(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun DownloadProgress(tag: String, active: Boolean) {
+private fun DownloadProgress(tag: String, active: Boolean, fraction: Float?) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     val stroke = Stroke(with(LocalDensity.current) { 2.dp.toPx() }, cap = StrokeCap.Round)
     Box(
@@ -266,15 +268,30 @@ private fun DownloadProgress(tag: String, active: Boolean) {
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
-        CircularWavyProgressIndicator(
-            modifier = Modifier.size(26.dp).padding(1.dp),
-            color = color,
-            trackColor = Color.Transparent,
-            stroke = stroke,
-            trackStroke = stroke,
-            amplitude = if (active) 0.6f else 0f,
-            wavelength = 7.dp,
-        )
+        val ring = Modifier.size(26.dp).padding(1.dp)
+        if (fraction == null) {
+            CircularWavyProgressIndicator(
+                modifier = ring,
+                color = color,
+                trackColor = Color.Transparent,
+                stroke = stroke,
+                trackStroke = stroke,
+                amplitude = if (active) 0.6f else 0f,
+                wavelength = 7.dp,
+            )
+        } else {
+            val shown by animateFloatAsState(fraction, MaterialTheme.motionScheme.slowEffectsSpec())
+            CircularWavyProgressIndicator(
+                progress = { shown },
+                modifier = ring,
+                color = color,
+                trackColor = Color.Transparent,
+                stroke = stroke,
+                trackStroke = stroke,
+                amplitude = { 0.6f },
+                wavelength = 7.dp,
+            )
+        }
         Icon(
             painterResource(R.drawable.ic_download_arrow),
             contentDescription = null,

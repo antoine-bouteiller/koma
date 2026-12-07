@@ -70,7 +70,8 @@ The title screen header has a batch download button beside the scanlator filter.
 available on a bound title with no scanlators. Each shown chapter row has a trailing download
 control independent of the row's reader action. The circled arrow queues that exact chapter, even
 if read. Waiting shows a circular indicator and an arrow. The active download animates a wavy
-indicator around the arrow. A completed copy shows the filled check circle. Tapping it opens a
+indicator around the arrow. Once its page count is known, the wavy ring fills with the stored
+page fraction. A completed copy shows the filled check circle. Tapping it opens a
 menu with Delete. A failed download shows an error icon that retries it. The controls expose their
 state and action to accessibility without making the chapter row itself a download target.
 
