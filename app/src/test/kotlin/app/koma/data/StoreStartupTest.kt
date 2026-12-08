@@ -24,7 +24,7 @@ class StoreStartupTest {
     @get:Rule val app = AppHarness()
 
     @Test
-    fun `first launch creates koma db at version four and reads the full library`() {
+    fun `first launch creates koma db at version five and reads the full library`() {
         val database = app.database.resolveSibling("koma.db")
         app.signedIn()
         app.network.answer(CHANGES, 200, changes("c2", false, upsert(2, "reading")))
@@ -33,7 +33,7 @@ class StoreStartupTest {
         app.text("manga-2", "Vagabond")
         assertTrue(database.isFile)
         SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READONLY).use {
-            assertEquals(4, it.version)
+            assertEquals(5, it.version)
         }
         assertEquals(listOf("$CHANGES?limit=1000"), app.network.requested(CHANGES))
     }
@@ -56,7 +56,7 @@ class StoreStartupTest {
         }
         SQLiteDatabase.openDatabase(app.database.path, null, SQLiteDatabase.OPEN_READONLY).use { db
             ->
-            assertEquals(4, db.version)
+            assertEquals(5, db.version)
             db.rawQuery("SELECT count(*) FROM download", null).use { rows ->
                 assertTrue(rows.moveToFirst())
                 assertEquals(0, rows.getInt(0))
@@ -85,7 +85,7 @@ class StoreStartupTest {
         }
         SQLiteDatabase.openDatabase(app.database.path, null, SQLiteDatabase.OPEN_READONLY).use { db
             ->
-            assertEquals(4, db.version)
+            assertEquals(5, db.version)
             db.rawQuery("SELECT count(*) FROM cache", null).use { rows ->
                 assertTrue(rows.moveToFirst())
                 assertEquals(0, rows.getInt(0))

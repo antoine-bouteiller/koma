@@ -308,7 +308,10 @@ class SourceRepository(
         val removedCopies: List<String>,
     )
 
-    /** A new URL taking over a dropped chapter's row is not a discovery. */
+    /**
+     * A new URL taking over a dropped chapter's row is not a discovery, nor is a chapter already
+     * read or whose number the manga already lists.
+     */
     private fun KomaDatabase.put(
         binding: Binding,
         chapters: List<SChapter>,
@@ -327,6 +330,8 @@ class SourceRepository(
         val now = clock.millis()
         // Chapters are public, but their discovery belongs to the account that started the fetch.
         val foundAt = now.takeIf { markFound && listed(binding) }
+        val progress = chapterQueries.progress(manga).executeAsOne().progress
+        val numbers = stored.mapNotNullTo(mutableSetOf()) { it.number }
         val found = mutableListOf<SChapter>()
         val removedCopies = mutableListOf<String>()
         val replacements = mutableListOf<DownloadRequest>()
@@ -359,6 +364,10 @@ class SourceRepository(
                     chapter.url,
                 )
             } else {
+                val discovered =
+                    foundAt != null &&
+                        !isChapterRead(number, progress) &&
+                        (number == null || numbers.add(number))
                 chapterQueries.put(
                     chapter.name,
                     chapter.scanlator,
@@ -368,9 +377,9 @@ class SourceRepository(
                     outdated,
                     manga,
                     chapter.url,
-                    foundAt,
+                    foundAt.takeIf { discovered },
                 )
-                if (foundAt != null) found += chapter
+                if (discovered) found += chapter
             }
         }
         known.forEach { chapterQueries.remove(manga, it) }

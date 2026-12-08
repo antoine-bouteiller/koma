@@ -307,6 +307,29 @@ class LibraryUpdateTest {
     }
 
     @Test
+    fun `a listed chapter stays in Updates once read`() {
+        library()
+        app.launch()
+
+        app.network.answer(
+            READING,
+            200,
+            chapters(chapter("solo/2", "Chapter 2", 2f), chapter("solo/1", "Chapter 1", 1f)),
+        )
+        pull()
+        app.network.answer(
+            "$CHANGES?limit=1000&cursor=c1",
+            200,
+            changes("c2", false, upsert(1, "reading", revision = 3, progress = 2)),
+        )
+        pull()
+        unread(1).assertDoesNotExist()
+
+        app.tap("tab-updates")
+        app.has("update-1:solo/2")
+    }
+
+    @Test
     fun `another scanlator's release of a read chapter is neither listed nor reported`() {
         library()
         app.network.answer(
@@ -359,6 +382,10 @@ class LibraryUpdateTest {
         )
         pull()
         assertEquals(listOf(FoundChapters("Solo Leveling", listOf("Chapter 3"))), app.found.last())
+        app.tap("tab-updates")
+        app.has("update-1:solo/3a")
+        app.missing("update-1:solo/3b")
+        app.missing("update-1:solo/2b")
     }
 
     @Test
@@ -442,7 +469,7 @@ class LibraryUpdateTest {
     }
 
     @Test
-    fun `a title pull lists a release without suppressing a later notification`() {
+    fun `a title pull lists a release, and another scanlator's copy of it is neither listed nor reported`() {
         library()
         app.launch()
         app.tap("manga-1")
@@ -461,7 +488,9 @@ class LibraryUpdateTest {
         val alternate = chapter("solo/2b", "Chapter 2", 2f, "Team B")
         app.network.answer(READING, 200, chapters(alternate, original, first))
         pull()
-        assertEquals(listOf(FoundChapters("Solo Leveling", listOf("Chapter 2"))), app.found.last())
+        assertEquals(emptyList<FoundChapters>(), app.found.last())
+        app.tap("tab-updates")
+        app.missing("update-1:solo/2b")
     }
 
     @Test
