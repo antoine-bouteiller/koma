@@ -3,6 +3,7 @@ package app.koma
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.util.LruCache
 import app.cash.sqldelight.db.SqlDriver
 import app.koma.data.AccountRepository
 import app.koma.data.AutoUpdate
@@ -134,6 +135,7 @@ class AppContainer(
         )
     val sources = SourceRepository(store, sources, clock, downloads)
     val reader = ReaderRepository(store, backend, media, clock, library, this.sources, downloads)
+    internal val pageRatios = LruCache<String, Float>(256)
     val updater = LibraryUpdater(store, library, history, media, this.sources, clock)
     val theme = ThemePreferences(preferences)
     val autoUpdate = AutoUpdatePreferences(preferences, scheduleLibraryUpdate)

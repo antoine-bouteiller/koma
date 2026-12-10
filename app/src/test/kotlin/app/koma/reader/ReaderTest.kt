@@ -22,6 +22,7 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.exifinterface.media.ExifInterface
 import app.koma.KomaApplication
 import app.koma.data.Backend
 import app.koma.data.BackendId
@@ -70,6 +71,7 @@ import java.time.Clock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -435,6 +437,152 @@ class ReaderTest {
         app.awaitIdle()
         current(2, 2)
         app.node("reader-image-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `opening a tall strip requests only the visible page even before its size is known`() {
+        fixture("following" to 2f, "tall" to 1f, strip = true)
+        pages("tall", 2)
+        pages("following", 2)
+        val first = CompletableDeferred<Unit>()
+        val covers = app.image
+        app.image = { request ->
+            if (request.data !is ReaderPage) covers(request)
+            else {
+                first.await()
+                val tall = Bitmap.createBitmap(9, 100, Bitmap.Config.ARGB_8888)
+                SuccessResult(tall.asImage(), request, DataSource.NETWORK)
+            }
+        }
+        fun requests() = app.images.filter { it.startsWith(IMAGE) }
+        open("tall")
+        assertEquals(listOf("${IMAGE}tall-1.png"), requests())
+        app.compose.runOnIdle { first.complete(Unit) }
+        app.awaitIdle()
+        assertEquals(listOf("${IMAGE}tall-1.png"), requests())
+        app.node("reader-pages").performScrollToIndex(1)
+        app.awaitIdle()
+        assertEquals(listOf("${IMAGE}tall-1.png", "${IMAGE}tall-2.png"), requests())
+
+        // Back on page one without a disk hit, reserve its known size during the new request.
+        app.back()
+        app.image = { request ->
+            if (request.data is ReaderPage) awaitCancellation() else covers(request)
+        }
+        enter("tall")
+        val page = drawn("reader-image-0")
+        assertEquals(page.width * 100 / 9, page.height, 1f)
+    }
+
+    @Test
+    fun `a cached strip page reserves its oriented height before the image arrives`() {
+        fixture("rotated" to 1f, strip = true)
+        pages("rotated", 1)
+        app.launch()
+        app.tap("manga-1")
+        val key = app.work {
+            val reader = app.container.reader
+            reader.pages(reader.open(ref, "m/rotated")).use { it.single().cacheKey }
+        }
+        val cache = checkNotNull(app.container.images.diskCache)
+        val editor = checkNotNull(cache.openEditor(key))
+        val file = editor.data.toFile()
+        file.outputStream().use {
+            Bitmap.createBitmap(60, 10, Bitmap.Config.ARGB_8888)
+                .compress(Bitmap.CompressFormat.JPEG, 90, it)
+        }
+        ExifInterface(file).apply {
+            setAttribute(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_ROTATE_90.toString(),
+            )
+            saveAttributes()
+        }
+        editor.commit()
+        val pending = CompletableDeferred<Unit>()
+        val success = app.image
+        app.image = { request ->
+            if (request.data !is ReaderPage) success(request)
+            else {
+                pending.await()
+                ErrorResult(null, request, java.io.IOException("Bad image"))
+            }
+        }
+        enter("rotated")
+        val page = drawn("reader-image-0")
+        assertEquals(page.width * 6, page.height, 1f)
+        app.compose.runOnIdle { pending.complete(Unit) }
+        app.awaitIdle()
+        app.node("reader-image-retry-0").assertIsDisplayed()
+        app.image = success
+        app.tap("reader-image-retry-0")
+        app.missing("reader-image-retry-0")
+    }
+
+    @Test
+    fun `a downloaded strip reserves its PNG height without requesting the source image again`() {
+        fixture("local" to 1f, strip = true)
+        pages("local", 2)
+        val png =
+            ByteArrayOutputStream().apply {
+                Bitmap.createBitmap(9, 100, Bitmap.Config.ARGB_8888)
+                    .compress(Bitmap.CompressFormat.PNG, 100, this)
+            }
+        app.network.answer("${IMAGE}local-", 200, png.toByteArray(), "image/png")
+        app.launch()
+        app.tap("manga-1")
+        app.work {
+            val chapter = app.container.reader.open(ref, "m/local")
+            app.container.downloads.enqueue(
+                listOf(DownloadRequest(chapter.binding!!, chapter.chapter))
+            )
+            app.container.runChapterDownloads()
+        }
+        val covers = app.image
+        app.image = { request ->
+            if (request.data is ReaderPage) awaitCancellation() else covers(request)
+        }
+        enter("local")
+        val page = drawn("reader-image-0")
+        assertEquals(page.width * 100 / 9, page.height, 1f)
+        assertEquals(
+            listOf("${IMAGE}local-1.png", "${IMAGE}local-2.png"),
+            app.network.requested(IMAGE),
+        )
+    }
+
+    @Test
+    fun `an extreme strip page fits the viewport while pending and after decode`() {
+        fixture("extreme" to 1f, strip = true)
+        pages("extreme", 1)
+        app.launch()
+        app.tap("manga-1")
+        val key = app.work {
+            val reader = app.container.reader
+            reader.pages(reader.open(ref, "m/extreme")).use { it.single().cacheKey }
+        }
+        val extreme = Bitmap.createBitmap(1, 2000, Bitmap.Config.ARGB_8888)
+        val cache = checkNotNull(app.container.images.diskCache)
+        val editor = checkNotNull(cache.openEditor(key))
+        editor.data.toFile().outputStream().use {
+            extreme.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        editor.commit()
+        val pending = CompletableDeferred<Unit>()
+        val covers = app.image
+        app.image = { request ->
+            if (request.data !is ReaderPage) covers(request)
+            else {
+                pending.await()
+                SuccessResult(extreme.asImage(), request, DataSource.DISK)
+            }
+        }
+        enter("extreme")
+        val height = drawn("reader-pages").height
+        assertEquals(height, drawn("reader-image-0").height, 1f)
+        app.compose.runOnIdle { pending.complete(Unit) }
+        app.awaitIdle()
+        assertEquals(height, drawn("reader-image-0").height, 1f)
     }
 
     @Test

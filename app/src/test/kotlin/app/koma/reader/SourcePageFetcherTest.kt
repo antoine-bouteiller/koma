@@ -1,6 +1,7 @@
 package app.koma.reader
 
 import android.graphics.Bitmap
+import androidx.exifinterface.media.ExifInterface
 import app.koma.KomaApplication
 import app.koma.data.ReaderPage
 import app.koma.testing.FakeNetwork
@@ -14,6 +15,7 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import eu.kanade.tachiyomi.source.model.Page
 import java.io.ByteArrayOutputStream
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
@@ -21,6 +23,7 @@ import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -73,6 +76,38 @@ class SourcePageFetcherTest {
     private fun pixel(result: coil3.request.ImageResult): Int {
         assertTrue(result.toString(), result is SuccessResult)
         return result.image!!.toBitmap().getPixel(0, 0)
+    }
+
+    @Test
+    fun `an unavailable size hint falls back without masking cancellation or VM errors`() {
+        val page = ReaderPage(source, "hint", 0, Page(0))
+        val disk = checkNotNull(context.container.images.diskCache)
+        fun readWith(failure: Throwable) =
+            page.cachedRatio(
+                object : DiskCache by disk {
+                    override fun openSnapshot(key: String): DiskCache.Snapshot? = throw failure
+                }
+            )
+        assertNull(readWith(IllegalStateException("Cache closed")))
+        assertThrows(CancellationException::class.java) { readWith(CancellationException()) }
+        assertThrows(OutOfMemoryError::class.java) { readWith(OutOfMemoryError()) }
+    }
+
+    @Test
+    fun `a PNG keeps its pixel bounds even if it carries a rotation tag`() {
+        val file = folder.newFile()
+        file.outputStream().use {
+            Bitmap.createBitmap(4, 16, Bitmap.Config.ARGB_8888)
+                .compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        ExifInterface(file).apply {
+            setAttribute(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_ROTATE_90.toString(),
+            )
+            saveAttributes()
+        }
+        assertEquals(0.25f, ReaderPage(source, "png", 0, Page(0), file).cachedRatio(null))
     }
 
     @Test

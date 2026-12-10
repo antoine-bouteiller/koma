@@ -1,5 +1,7 @@
 package app.koma.reader
 
+import android.graphics.BitmapFactory
+import androidx.exifinterface.media.ExifInterface
 import app.koma.data.ReaderPage
 import app.koma.data.withMihonImage
 import coil3.ImageLoader
@@ -10,11 +12,41 @@ import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.key.Keyer
 import coil3.request.Options
+import java.io.File
 import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 import okio.Buffer
 import okio.Path.Companion.toOkioPath
+
+/**
+ * A layout hint from bytes already on disk. A missing or unreadable header never fails the image
+ * request.
+ */
+internal fun ReaderPage.cachedRatio(cache: DiskCache?): Float? =
+    try {
+        if (localFile != null) localFile.orientedRatio()
+        else cache?.openSnapshot(cacheKey)?.use { it.data.toFile().orientedRatio() }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: RuntimeException) {
+        null
+    } catch (_: IOException) {
+        null
+    }
+
+private fun File.orientedRatio(): Float? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    // Match Coil's EXIF policy; don't scan an entire PNG looking for optional metadata.
+    val sideways =
+        (bounds.outMimeType == "image/jpeg" || bounds.outMimeType == "image/webp") &&
+            ExifInterface(this).rotationDegrees % 180 != 0
+    return if (sideways) bounds.outHeight.toFloat() / bounds.outWidth
+    else bounds.outWidth.toFloat() / bounds.outHeight
+}
 
 class SourcePageKeyer : Keyer<ReaderPage> {
     override fun key(data: ReaderPage, options: Options): String = data.cacheKey

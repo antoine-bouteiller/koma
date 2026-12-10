@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -72,7 +73,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -106,6 +109,7 @@ import coil3.size.Precision
 import coil3.size.Size
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ReaderView(
@@ -224,7 +228,11 @@ fun ReaderView(
                                                         lifecycle.isAtLeast(
                                                             Lifecycle.State.RESUMED
                                                         ),
-                                                        stripWidth = constraints.maxWidth,
+                                                        stripViewport =
+                                                            IntSize(
+                                                                constraints.maxWidth,
+                                                                constraints.maxHeight,
+                                                            ),
                                                     ) {
                                                         model.shown(slot.loaded, slot.page)
                                                     }
@@ -630,26 +638,44 @@ private fun PageImage(
     container: AppContainer,
     page: ReaderPage,
     active: Boolean,
-    /** In a strip, the width in pixels the page fills, at whatever height its ratio gives. */
-    stripWidth: Int? = null,
+    stripViewport: IntSize? = null,
     onShown: () -> Unit,
 ) {
-    var ratio by remember(page) { mutableStateOf(1f) }
+    val stripWidth = stripViewport?.width
+    var ratio by remember(page) { mutableStateOf(container.pageRatios[page.cacheKey]) }
+    fun sized(value: Float) {
+        ratio = value
+        container.pageRatios.put(page.cacheKey, value)
+    }
+    if (stripWidth != null && ratio == null) {
+        LaunchedEffect(page) {
+            val header =
+                withContext(container.work) { page.cachedRatio(container.images.diskCache) }
+            if (ratio == null && header != null) sized(header)
+        }
+    }
     var success by remember(page) { mutableStateOf(false) }
     var failed by remember(page) { mutableStateOf(false) }
     var attempt by remember(page) { mutableIntStateOf(0) }
     var visible by remember(page) { mutableStateOf(false) }
+    var feedbackOffset by remember(page) { mutableIntStateOf(0) }
     LaunchedEffect(success, visible, active) { if (success && visible && active) onShown() }
     // A strip zooms whole; a page zooms alone, and only while it is the page shown.
     val zoom = remember(page) { Zoom() }
     LaunchedEffect(zoom, active) { if (!active) zoom.reset() }
     Box(
-        (if (stripWidth != null) Modifier.fillMaxWidth().aspectRatio(ratio)
+        (if (stripViewport != null)
+                Modifier.fillMaxWidth().aspectRatio(stripViewport.layoutRatio(ratio))
             else Modifier.fillMaxSize().zoomablePage(zoom).zoomed(zoom))
             .testTag("reader-image-${page.index}")
             .onGloballyPositioned {
                 val bounds = it.boundsInWindow()
                 visible = bounds.width > 0 && bounds.height > 0
+                if (stripViewport != null && visible && !success) {
+                    // Center loading and Retry in the part of a tall placeholder on screen.
+                    feedbackOffset =
+                        (it.windowToLocal(bounds.center).y - it.size.height / 2f).roundToInt()
+                }
             }
     ) {
         key(attempt) {
@@ -660,8 +686,7 @@ private fun PageImage(
                         .crossfade(false)
                         .apply {
                             if (stripWidth != null) {
-                                // Coil would otherwise fit a tall page in the placeholder's square,
-                                // then within 4096 pixels, and stretch it blurry.
+                                // Fit the width, not the placeholder or Coil's 4096 px limit.
                                 size(Size(Dimension(stripWidth), Dimension.Undefined))
                                 precision(Precision.INEXACT)
                                 maxBitmapSize(
@@ -687,8 +712,9 @@ private fun PageImage(
                 imageLoader = container.images,
                 onSuccess = {
                     success = true
-                    ratio =
-                        it.result.image.width.toFloat() / it.result.image.height.coerceAtLeast(1)
+                    val image = it.result.image
+                    if (image.width > 0 && image.height > 0)
+                        sized(image.width.toFloat() / image.height)
                 },
                 onError = {
                     success = false
@@ -698,10 +724,11 @@ private fun PageImage(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        if (!success && !failed) InlineLoading(null, Modifier.align(Alignment.Center))
+        val feedback = Modifier.align(Alignment.Center).offset { IntOffset(0, feedbackOffset) }
+        if (!success && !failed) InlineLoading(null, feedback)
         if (failed) {
             Column(
-                Modifier.align(Alignment.Center),
+                feedback,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text("Image did not load.")
@@ -716,6 +743,18 @@ private fun PageImage(
             }
         }
     }
+}
+
+/** Both the header and the decoded image can imply a height Compose can't pack at this width. */
+private fun IntSize.layoutRatio(ratio: Float?): Float {
+    if (ratio != null) {
+        val rows = (width / ratio).roundToInt()
+        if (
+            rows > 0 && Constraints.fitPrioritizingWidth(width, width, rows, rows).minHeight == rows
+        )
+            return ratio
+    }
+    return width.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1)
 }
 
 // Splitting a page into bands briefly holds it twice.
