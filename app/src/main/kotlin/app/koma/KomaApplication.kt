@@ -12,6 +12,7 @@ import app.koma.auth.KeystoreSecretStore
 import app.koma.data.KomaDatabase
 import app.koma.data.httpClient
 import app.koma.data.mangabaka.MangaBakaBackend
+import app.koma.reader.BandedDecoder
 import app.koma.reader.BundledImageDecoder
 import app.koma.reader.SourcePageFetcher
 import app.koma.reader.SourcePageKeyer
@@ -50,6 +51,7 @@ class KomaApplication : Application() {
                     .serviceLoaderEnabled(false)
                     .crossfade(true)
                     .components {
+                        add(BandedDecoder.Factory())
                         add(SourcePageKeyer())
                         add(SourcePageFetcher.Factory())
                         add(OkHttpNetworkFetcherFactory(callFactory = { http }))

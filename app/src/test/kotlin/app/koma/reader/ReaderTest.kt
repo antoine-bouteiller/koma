@@ -55,6 +55,7 @@ import app.koma.testing.upsert
 import coil3.asImage
 import coil3.decode.BitmapFactoryDecoder
 import coil3.decode.DataSource
+import coil3.getExtra
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -437,7 +438,7 @@ class ReaderTest {
     }
 
     @Test
-    fun `a strip decodes tall pages at its full width`() {
+    fun `a strip decodes tall pages at its full width, in bands`() {
         fixture("c1" to 1f, strip = true)
         pages("c1", 1)
         val requests = CopyOnWriteArrayList<ImageRequest>()
@@ -452,6 +453,7 @@ class ReaderTest {
         assertEquals(Size(width, Dimension.Undefined), app.work { request.sizeResolver.size() })
         // Coil's default would shrink a 1:15 page to 4096 pixels tall.
         assertTrue(request.maxBitmapSize.height.pxOrElse { Int.MAX_VALUE } >= width * 15)
+        assertTrue(request.getExtra(InBands))
     }
 
     @Test

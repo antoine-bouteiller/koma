@@ -665,10 +665,11 @@ private fun PageImage(
                                 size(Size(Dimension(stripWidth), Dimension.Undefined))
                                 precision(Precision.INEXACT)
                                 maxBitmapSize(
-                                    Size(stripWidth, MaxDrawnBytes / BytesPerPixel / stripWidth)
+                                    Size(stripWidth, MaxPageBytes / BytesPerPixel / stripWidth)
                                 )
                                 // A hardware bitmap cannot outgrow the GPU's texture size.
                                 allowHardware(false)
+                                inBands()
                             } else {
                                 // Zoomed in, a page decoded to fit the screen would blur.
                                 size(Size.ORIGINAL)
@@ -717,8 +718,8 @@ private fun PageImage(
     }
 }
 
-// Android refuses to draw a bitmap above 100 MiB.
-private const val MaxDrawnBytes = 100 * 1024 * 1024
+// Splitting a page into bands briefly holds it twice.
+private const val MaxPageBytes = 100 * 1024 * 1024
 private const val BytesPerPixel = 4
 
 /** Hides the status and navigation bars while [hidden], until a swipe from an edge shows them. */
