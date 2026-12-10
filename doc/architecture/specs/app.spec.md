@@ -179,6 +179,7 @@ CREATE TABLE history_row (
   PRIMARY KEY (backend, id)
 );
 CREATE INDEX history_row_at ON history_row (newest_at DESC, id DESC);
+CREATE INDEX history_row_local_media ON history_row (backend, media_id) WHERE local = 1;
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ```
 
@@ -186,7 +187,7 @@ The rest of the schema belongs to its owners: the source tables to
 `doc/architecture/specs/sources/sources.spec.md` `[CT-13.2]`, `pending_write`, `title_activity`
 and `reading_mode` to `doc/architecture/specs/reader.spec.md` `[CT-14.1]`, Discover's to
 `doc/architecture/specs/discover.spec.md` `[CT-15.1]`, and the download tables to
-`doc/architecture/specs/offline-reader.spec.md` `[CT-2]` and `[CT-3.2]`. Together they are version 2 of
+`doc/architecture/specs/offline-reader.spec.md` `[CT-2]` and `[CT-3.2]`. Together they are version 6 of
 `koma.db` (`[CT-12.2]`).
 
 `status` and `kind` hold enum names. `media` absorbs the details, the reading direction and the
@@ -357,10 +358,11 @@ repair. Media fetched for an already redirected id does not overwrite survivor m
 ### [CT-12.2] Store startup
 
 Kind: schema · Anchor: `app/src/main/kotlin/app/koma/KomaApplication.kt#openKomaDriver`,
-`app/src/main/sqldelight/app/koma/data/db/1.sqm`
+`app/src/main/sqldelight/app/koma/data/db/1.sqm`, `app/src/main/sqldelight/app/koma/data/db/5.sqm`
 
-`AndroidSqliteDriver` opens `koma.db` and creates schema version 2 if the file is absent. Opening
-version 1 adds the download queue and settings tables without changing existing rows. Startup
+`AndroidSqliteDriver` creates the current schema if `koma.db` is absent. Upgrades preserve existing
+rows. The version 1 migration adds download storage. The version 5 migration indexes local history
+by backend and title so reconciliation doesn't visit every run for the account. Startup
 neither imports nor deletes another database. The secret store and `SharedPreferenceStore` are
 separate. A signed-in launch over an empty store starts the library update with no cursor.
 
@@ -447,10 +449,10 @@ returns image failures. Color tests supply bitmaps through its image-loader seam
   first page without another request. — demonstrates `[SO-10]`
 - ~~`[VC-20]` An upgrade removed the old database and read the library without a cursor.~~
 - ~~`[VC-20.1]` A fresh installation created `koma.db` at `user_version` 1.~~
-- `[VC-20.2]` Given no database and a stored session, launching creates `koma.db` at `user_version`
-  2, reads `changes` without a cursor, and shows the titles it returns. — demonstrates `[SO-12.1]`
-- `[VC-21]` Given a version 1 `koma.db` with a stored sync cursor, launching upgrades it to version
-  2 and leaves the cursor intact. The download queue starts empty and the settings default to off.
+- `[VC-20.2]` Given no database and a stored session, launching creates `koma.db` at the current schema
+  version, reads `changes` without a cursor, and shows the titles it returns. — demonstrates `[SO-12.1]`
+- `[VC-21]` Given a version 1 `koma.db` with a stored sync cursor, launching upgrades it to the
+  current version and leaves the cursor intact. The download queue starts empty and the settings default to off.
   — demonstrates `[SO-12.2]`
 
 ## Caveats

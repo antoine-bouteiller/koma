@@ -23,8 +23,29 @@ import org.robolectric.RuntimeEnvironment
 class StoreStartupTest {
     @get:Rule val app = AppHarness()
 
+    private fun SQLiteDatabase.createLegacyHistory() {
+        execSQL(
+            "CREATE TABLE history_row (backend TEXT NOT NULL, id TEXT NOT NULL," +
+                " media_id TEXT NOT NULL, local INTEGER NOT NULL DEFAULT 0, to_chapter REAL NOT NULL," +
+                " PRIMARY KEY (backend, id))"
+        )
+    }
+
+    private fun assertLocalHistoryLookup(db: SQLiteDatabase) {
+        db.rawQuery(
+                "EXPLAIN QUERY PLAN DELETE FROM history_row WHERE backend = ? AND media_id = ?" +
+                    " AND local = 1 AND (? IS NULL OR to_chapter <= ?)",
+                arrayOf("MangaBaka", "2", "3", "3"),
+            )
+            .use { plan ->
+                assertTrue(plan.moveToFirst())
+                val detail = plan.getString(plan.getColumnIndexOrThrow("detail"))
+                assertTrue(detail, detail.contains("backend=? AND media_id=?"))
+            }
+    }
+
     @Test
-    fun `first launch creates koma db at version five and reads the full library`() {
+    fun `first launch creates the store and reads the full library`() {
         val database = app.database.resolveSibling("koma.db")
         app.signedIn()
         app.network.answer(CHANGES, 200, changes("c2", false, upsert(2, "reading")))
@@ -33,7 +54,8 @@ class StoreStartupTest {
         app.text("manga-2", "Vagabond")
         assertTrue(database.isFile)
         SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READONLY).use {
-            assertEquals(5, it.version)
+            assertLocalHistoryLookup(it)
+            assertEquals(6, it.version)
         }
         assertEquals(listOf("$CHANGES?limit=1000"), app.network.requested(CHANGES))
     }
@@ -43,6 +65,7 @@ class StoreStartupTest {
         SQLiteDatabase.openOrCreateDatabase(app.database, null).use { db ->
             db.execSQL("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             db.execSQL("INSERT INTO meta VALUES ('library-cursor', 'before-upgrade')")
+            db.createLegacyHistory()
             db.version = 1
         }
         val driver = openKomaDriver(RuntimeEnvironment.getApplication(), app.database.parentFile!!)
@@ -56,7 +79,7 @@ class StoreStartupTest {
         }
         SQLiteDatabase.openDatabase(app.database.path, null, SQLiteDatabase.OPEN_READONLY).use { db
             ->
-            assertEquals(5, db.version)
+            assertEquals(6, db.version)
             db.rawQuery("SELECT count(*) FROM download", null).use { rows ->
                 assertTrue(rows.moveToFirst())
                 assertEquals(0, rows.getInt(0))
@@ -75,6 +98,7 @@ class StoreStartupTest {
                     " auto_download_next INTEGER)"
             )
             db.execSQL("INSERT INTO download_settings VALUES (1, 1, 0, 3)")
+            db.createLegacyHistory()
             db.version = 2
         }
         val driver = openKomaDriver(RuntimeEnvironment.getApplication(), app.database.parentFile!!)
@@ -85,7 +109,8 @@ class StoreStartupTest {
         }
         SQLiteDatabase.openDatabase(app.database.path, null, SQLiteDatabase.OPEN_READONLY).use { db
             ->
-            assertEquals(5, db.version)
+            assertLocalHistoryLookup(db)
+            assertEquals(6, db.version)
             db.rawQuery("SELECT count(*) FROM cache", null).use { rows ->
                 assertTrue(rows.moveToFirst())
                 assertEquals(0, rows.getInt(0))
