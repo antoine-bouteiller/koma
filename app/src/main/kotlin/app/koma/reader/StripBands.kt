@@ -64,7 +64,9 @@ class BandedDecoder(private val decoder: Decoder) : Decoder {
                     )
                 // The renderer uploads every mutable bitmap a page draws before each frame, on
                 // screen or not; an immutable one only once it shows. A cut comes out mutable.
-                cut.copy(cut.config ?: Bitmap.Config.ARGB_8888, false).also { if (it !== cut) cut.recycle() }
+                cut.copy(cut.config ?: Bitmap.Config.ARGB_8888, false).also {
+                    if (it !== cut) cut.recycle()
+                }
             }
         page.recycle()
         return DecodeResult(BandedImage(bands), result.isSampled)
