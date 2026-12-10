@@ -327,9 +327,9 @@ fails is left out.
 
 `chapters` answers the list `[CT-13.2]` stores for `(source, mangaUrl)`, by `position`. Without
 one (`listed_at` null), or with `refresh`, it runs `[CT-2.3]`'s chapter load and stores its
-answer: chapters are upserted by `(manga, url)` and keep their ids, `position` and `outdated` are
-updated for the whole list, chapters no longer listed are deleted (`[C-16]`), and `listed_at` is
-set. A failed load stores nothing. It holds a lock per `(source, mangaUrl)` for the whole call, so two loads of
+answer: existing chapters keep their ids, changed fields are updated, and chapters no longer listed
+are deleted (`[C-16]`). The first successful fetch sets `listed_at`, even for an empty list. An
+identical refetch writes neither chapters nor the listing marker. A failed load stores nothing. It holds a lock per `(source, mangaUrl)` for the whole call, so two loads of
 one binding, such as a title opened during a library update, run in turn instead of failing, and
 the second reads what the first stored.
 
@@ -350,7 +350,7 @@ Kind: schema · Anchor: `app/src/main/sqldelight/app/koma/data/db/Binding.sq`
 CREATE TABLE source_manga (
   id INTEGER PRIMARY KEY,
   source INTEGER NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL,
-  listed_at INTEGER,                          -- last chapter fetch; null before the first
+  listed_at INTEGER,                          -- non-null once a list has been stored, even if empty
   UNIQUE (source, url)
 );
 CREATE TABLE chapter (

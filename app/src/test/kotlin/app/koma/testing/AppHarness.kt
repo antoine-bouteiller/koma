@@ -73,7 +73,7 @@ private const val ISSUER = "https://mangabaka.org/auth"
  * [browser]. Work runs on the main looper, so Compose's idling waits for it. A test that makes a
  * request no stub answers fails.
  */
-class AppHarness : TestRule {
+class AppHarness(private val wrapDriver: (SqlDriver) -> SqlDriver = { it }) : TestRule {
     val compose: ComposeContentTestRule = createComposeRule()
     private val folder = TemporaryFolder()
 
@@ -143,7 +143,7 @@ class AppHarness : TestRule {
         val http =
             httpClient().newBuilder().dispatcher(Dispatcher(Inline)).addInterceptor(network).build()
         val clock = Clock.fixed(epoch, ZoneOffset.UTC)
-        val sql = openKomaDriver(context, folder.root)
+        val sql = wrapDriver(openKomaDriver(context, folder.root))
         driver = sql
         lateinit var built: AppContainer
         var update: Job? = null

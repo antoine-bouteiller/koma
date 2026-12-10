@@ -6,6 +6,7 @@ import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.koma.source.CatalogSource
 import app.koma.source.Finder
 import app.koma.source.details
+import app.koma.testing.FakeBackend
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
@@ -19,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -194,6 +196,40 @@ class SourceRepositoryTest {
         assertEquals(listOf("a/1"), second.await()?.map { it.url })
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an identical chapter refresh is silent but a changed scanlator updates the badge`() =
+        runTest {
+            val backend = FakeBackend()
+            val ref = backend.add("solo", "Solo Leveling")
+            backend.file(ref, ListStatus.Reading)
+            val clock = Clock.systemUTC()
+            val library = LibraryRepository(store, backend, MediaRepository(store, backend), clock)
+            library.sync()
+            val source = FakeSource(1).apply { chapterNumbers = listOf(2, 1) }
+            val sources = repository(CatalogSource(source))
+            sources.bind(ref, Candidate(1, source.name, manga("a", "Solo Leveling")))
+            val binding = checkNotNull(sources.binding(ref).first())
+            sources.chapters(binding)
+            sources.showScanlator(ref, "Hidden", shown = false)
+            val badges = mutableListOf<Badge?>()
+            val bindings = mutableListOf<Binding?>()
+            backgroundScope.launch { library.badges.collect { badges += it[ref] } }
+            backgroundScope.launch { sources.binding(ref).collect { bindings += it } }
+            runCurrent()
+            val initial = Badge(2, "a/1", unmatched = false, hiatus = false)
+
+            assertEquals(emptyList<SChapter>(), sources.newChapters(binding, refresh = true))
+            runCurrent()
+            assertEquals(listOf(binding), bindings)
+            assertEquals(listOf(initial), badges)
+
+            source.scanlators = mapOf(1 to "Hidden")
+            assertEquals(emptyList<SChapter>(), sources.newChapters(binding, refresh = true))
+            runCurrent()
+            assertEquals(listOf(initial, initial.copy(unread = 1, next = "a/2")), badges)
+        }
+
     @Test
     fun `a refetch keeps a reordered chapter's id and saved page but drops both when it disappears`() =
         runTest {
@@ -296,6 +332,7 @@ private class FakeSource(override val id: Long, vararg answers: Pair<String, Lis
     val searches = mutableListOf<String>()
     var failing = false
     var chapterNumbers = listOf(1)
+    var scanlators = emptyMap<Int, String>()
     /** Holds each chapter load until completed. */
     var updating: CompletableDeferred<Unit>? = null
     private val loading = mutableSetOf<String>()
@@ -330,6 +367,7 @@ private class FakeSource(override val id: Long, vararg answers: Pair<String, Lis
                     url = "${manga.url}/$number"
                     name = "Chapter $number"
                     chapter_number = number.toFloat()
+                    scanlator = scanlators[number]
                 }
             }
             return SMangaUpdate(manga, listed)

@@ -41,7 +41,7 @@ SELECT c.url, c.name, c.scanlator, c.number, c.uploaded FROM chapter c
 JOIN source_manga s ON s.id = c.manga WHERE s.source = ? AND s.url = ? ORDER BY c.position;
 
 known:
-SELECT url, number FROM chapter WHERE manga = ?;
+SELECT url, name, scanlator, number, uploaded, position, outdated FROM chapter WHERE manga = ?;
 
 remove:
 DELETE FROM chapter WHERE manga = ? AND url = ?;

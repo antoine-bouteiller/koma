@@ -8,11 +8,14 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onChild
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
@@ -23,6 +26,10 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.exifinterface.media.ExifInterface
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlCursor
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlPreparedStatement
 import app.koma.KomaApplication
 import app.koma.data.Backend
 import app.koma.data.BackendId
@@ -70,6 +77,7 @@ import java.io.ByteArrayOutputStream
 import java.time.Clock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
@@ -90,7 +98,24 @@ private const val IMAGE = "https://cdn.atsu.moe/static/pages/"
 
 @RunWith(RobolectricTestRunner::class)
 class ReaderTest {
-    @get:Rule val app = AppHarness()
+    private val badgeQueries = AtomicInteger()
+
+    @get:Rule
+    val app = AppHarness { driver ->
+        object : SqlDriver by driver {
+            override fun <R> executeQuery(
+                identifier: Int?,
+                sql: String,
+                mapper: (SqlCursor) -> QueryResult<R>,
+                parameters: Int,
+                binders: (SqlPreparedStatement.() -> Unit)?,
+            ): QueryResult<R> {
+                if (sql.contains("counts.next_position")) badgeQueries.incrementAndGet()
+                return driver.executeQuery(identifier, sql, mapper, parameters, binders)
+            }
+        }
+    }
+
     private val ref = MediaRef(BackendId.MangaBaka, "1")
 
     private fun fixture(
@@ -1329,6 +1354,32 @@ class ReaderTest {
         app.back()
         app.tap("play-1")
         current(2, 3)
+    }
+
+    @Test
+    fun `library badges stop querying behind the reader and catch up on return`() {
+        fixture("c11" to 11f)
+        pages("c11", 3)
+        app.launch()
+        fun unread() = app.compose.onNodeWithTag("unread-1", useUnmergedTree = true).onChild()
+        unread().assertTextEquals("1")
+        assertTrue(badgeQueries.get() > 0)
+        app.tap("play-1")
+        current(1, 3)
+        val beforeRefresh = badgeQueries.get()
+
+        listed("c12" to 12f, "c11" to 11f)
+        val found = app.work {
+            val sources = app.container.sources
+            val binding = checkNotNull(sources.binding(ref).first())
+            sources.newChapters(binding, refresh = true)
+        }
+        assertEquals(listOf("m/c12"), found?.map { it.url })
+        assertEquals(beforeRefresh, badgeQueries.get())
+
+        app.back()
+        unread().assertTextEquals("2")
+        assertTrue(badgeQueries.get() > beforeRefresh)
     }
 
     @Test

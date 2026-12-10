@@ -319,19 +319,21 @@ class SourceRepository(
     ): ChapterChanges {
         val manga = ensureManga(binding)
         val stored = chapterQueries.known(manga).executeAsList()
-        val known = stored.mapTo(mutableSetOf()) { it.url }
-        val urls = chapters.mapTo(mutableSetOf()) { it.url }
+        val known = stored.associateByTo(mutableMapOf()) { it.url }
         // Sources relist a chapter under a new url when its scanlator changes.
-        val dropped =
+        val dropped by lazy {
+            val urls = chapters.mapTo(mutableSetOf()) { it.url }
             stored
                 .filter { it.url !in urls && it.number != null }
                 .groupByTo(mutableMapOf(), { it.number!! }, { it.url })
-        val shown = withoutOutdatedParts(chapters).map { it.url }.toSet()
+        }
+        val shown = withoutOutdatedParts(chapters).mapTo(mutableSetOf()) { it.url }
+        val wasListed = listed(binding)
         val now = clock.millis()
         // Chapters are public, but their discovery belongs to the account that started the fetch.
-        val foundAt = now.takeIf { markFound && listed(binding) }
-        val progress = chapterQueries.progress(manga).executeAsOne().progress
-        val numbers = stored.mapNotNullTo(mutableSetOf()) { it.number }
+        val foundAt = now.takeIf { markFound && wasListed }
+        val progress by lazy { chapterQueries.progress(manga).executeAsOne().progress }
+        val numbers by lazy { stored.mapNotNullTo(mutableSetOf()) { it.number } }
         val found = mutableListOf<SChapter>()
         val removedCopies = mutableListOf<String>()
         val replacements = mutableListOf<DownloadRequest>()
@@ -340,29 +342,41 @@ class SourceRepository(
             val outdated = if (chapter.url in shown) 0L else 1L
             val number = chapterNumber(chapter.chapter_number)
             val row =
-                chapter.url.takeIf { it in known }
-                    ?: number?.let { dropped[it]?.removeFirstOrNull() }
+                known.remove(chapter.url)
+                    ?: number?.let { dropped[it]?.removeFirstOrNull() }?.let(known::remove)
             if (row != null) {
-                known.remove(row)
-                if (row != chapter.url) {
-                    chapterQueries.relink(chapter.url, manga, row)
+                if (row.url != chapter.url) {
+                    chapterQueries.relink(chapter.url, manga, row.url)
                     val attempt =
-                        downloads?.removeDownloadedInTransaction(this, DownloadKey(binding, row))
+                        downloads?.removeDownloadedInTransaction(
+                            this,
+                            DownloadKey(binding, row.url),
+                        )
                     if (attempt != null) {
                         removedCopies += attempt
                         replacements += DownloadRequest(binding, chapter)
                     }
                 }
-                chapterQueries.revise(
-                    chapter.name,
-                    chapter.scanlator,
-                    number,
-                    chapter.date_upload,
-                    position,
-                    outdated,
-                    manga,
-                    chapter.url,
-                )
+                // SQLDelight notifies even when SQLite would change no rows.
+                if (
+                    row.name != chapter.name ||
+                        row.scanlator != chapter.scanlator ||
+                        row.number != number ||
+                        row.uploaded != chapter.date_upload ||
+                        row.position != position ||
+                        row.outdated != outdated
+                ) {
+                    chapterQueries.revise(
+                        chapter.name,
+                        chapter.scanlator,
+                        number,
+                        chapter.date_upload,
+                        position,
+                        outdated,
+                        manga,
+                        chapter.url,
+                    )
+                }
             } else {
                 val discovered =
                     foundAt != null &&
@@ -382,17 +396,19 @@ class SourceRepository(
                 if (discovered) found += chapter
             }
         }
-        known.forEach { chapterQueries.remove(manga, it) }
-        chapterQueries.list(now, manga)
+        known.keys.forEach { chapterQueries.remove(manga, it) }
+        if (!wasListed) chapterQueries.list(now, manga)
         val queuedReplacement =
             downloads?.enqueueInTransaction(this, replacements, retryFailed = true) == true
         return ChapterChanges(found, queuedReplacement, removedCopies)
     }
 
-    private fun KomaDatabase.ensureManga(binding: Binding): Long {
-        chapterQueries.ensureManga(binding.source, binding.mangaUrl, binding.title)
-        return chapterQueries.mangaId(binding.source, binding.mangaUrl).executeAsOne()
-    }
+    private fun KomaDatabase.ensureManga(binding: Binding): Long =
+        chapterQueries.mangaId(binding.source, binding.mangaUrl).executeAsOneOrNull()
+            ?: run {
+                chapterQueries.ensureManga(binding.source, binding.mangaUrl, binding.title)
+                chapterQueries.mangaId(binding.source, binding.mangaUrl).executeAsOne()
+            }
 
     private fun KomaDatabase.put(ref: MediaRef, binding: Binding) {
         val target = canonical(ref)

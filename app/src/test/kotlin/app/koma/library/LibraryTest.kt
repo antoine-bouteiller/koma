@@ -24,6 +24,7 @@ import app.koma.testing.events
 import app.koma.testing.fullSeries
 import app.koma.testing.series
 import app.koma.testing.upsert
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -49,6 +50,16 @@ class LibraryTest {
         )
         app.network.answer(BATCH, 200, batch(*ids.map { series(it, "Title $it") }.toTypedArray()))
         app.launch()
+    }
+
+    @Test
+    fun `returning to the library after sign out does not replay the old shelves`() {
+        longShelf()
+        val model = LibraryViewModel(app.container)
+        app.work { model.state.first { it is LibraryState.Shelves } }
+        app.stubAuthServer()
+        app.work { app.container.account.signOut() }
+        assertEquals(LibraryState.Loading, app.work { model.state.first() })
     }
 
     private fun pull() {
