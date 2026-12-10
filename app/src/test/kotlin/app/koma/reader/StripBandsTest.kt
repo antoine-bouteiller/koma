@@ -44,6 +44,7 @@ class StripBandsTest {
             )
         val image = (result as SuccessResult).image as BandedImage
         assertTrue(image.bands.all { it.height <= BandHeight })
+        assertTrue(image.bands.none { it.isMutable })
         val drawn = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888)
         image.draw(Canvas(drawn))
         assertTrue(drawn.sameAs(page))
