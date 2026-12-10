@@ -54,7 +54,17 @@ class BandedDecoder(private val decoder: Decoder) : Decoder {
         if (page.height <= BandHeight) return result
         val bands =
             (0 until page.height step BandHeight).map { top ->
-                Bitmap.createBitmap(page, 0, top, page.width, minOf(BandHeight, page.height - top))
+                val cut =
+                    Bitmap.createBitmap(
+                        page,
+                        0,
+                        top,
+                        page.width,
+                        minOf(BandHeight, page.height - top),
+                    )
+                // The renderer uploads every mutable bitmap a page draws before each frame, on
+                // screen or not; an immutable one only once it shows. A cut comes out mutable.
+                cut.copy(cut.config, false).also { if (it !== cut) cut.recycle() }
             }
         page.recycle()
         return DecodeResult(BandedImage(bands), result.isSampled)
