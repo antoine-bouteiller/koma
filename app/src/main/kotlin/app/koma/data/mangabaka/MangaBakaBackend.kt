@@ -73,31 +73,9 @@ private class SeriesReply(
     @SerialName("content_rating") val contentRating: String? = null,
 )
 
-@Serializable private class CoverSize(val x1: String? = null)
-
-@Serializable private class RawCover(val url: String? = null)
-
-@Serializable
-private class SearchCover(
-    val x350: CoverSize? = null,
-    val x250: CoverSize? = null,
-    val raw: RawCover? = null,
-)
-
-@Serializable
-private class SearchSeries(
-    val id: Long,
-    val type: String = "",
-    val title: String? = null,
-    val titles: List<Title>? = null,
-    val cover: SearchCover = SearchCover(),
-    val rating: Double? = null,
-    @SerialName("content_rating") val contentRating: String? = null,
-)
-
 @Serializable private class Next(val next: String? = null)
 
-@Serializable private class SearchReply(val data: List<SearchSeries>, val pagination: Next)
+@Serializable private class SearchReply(val data: List<SeriesReply>, val pagination: Next)
 
 @Serializable private class Recommended(val id: Long)
 
@@ -388,19 +366,20 @@ class MangaBakaBackend(
         val ids = refs.filter { it.backend == id }.mapNotNull { it.id.toLongOrNull() }.distinct()
         ids.chunked(BATCH_SIZE).flatMap { chunk ->
             val body = http.getText("$API/v2/series/batch?" + chunk.joinToString("&") { "id=$it" })
-            json.decodeFromString(Batch.serializer(), body).data.map {
-                Media(
-                    ref = ref(it.id),
-                    title = titleOf(it.titles),
-                    cover = coverOf(it.cover),
-                    kind = kindOf(it.type),
-                    score = it.rating?.let(::outOfFive),
-                    adult = adult(it.contentRating),
-                    longStrip = false,
-                )
-            }
+            json.decodeFromString(Batch.serializer(), body).data.map { it.toMedia() }
         }
     }
+
+    private fun SeriesReply.toMedia() =
+        Media(
+            ref = ref(id),
+            title = titleOf(titles),
+            cover = coverOf(cover),
+            kind = kindOf(type),
+            score = rating?.let(::outOfFive),
+            adult = adult(contentRating),
+            longStrip = false,
+        )
 
     /** Unauthenticated, so MangaBaka's CDN can answer. */
     override suspend fun details(ref: MediaRef): MediaDetails = readable {
@@ -550,7 +529,7 @@ class MangaBakaBackend(
         start: HttpUrl.Builder.() -> Unit,
     ): Paged<Media> = readable {
         val url =
-            "$API/v1/series/search"
+            "$API/v2/series/search"
                 .toHttpUrl()
                 .newBuilder()
                 .apply(start)
@@ -558,17 +537,7 @@ class MangaBakaBackend(
                 .build()
         val reply = json.decodeFromString(SearchReply.serializer(), limited(url.toString()))
         Paged(
-            reply.data.map {
-                Media(
-                    ref = ref(it.id),
-                    title = titleOf(it.titles).ifEmpty { it.title.orEmpty() },
-                    cover = it.cover.x350?.x1 ?: it.cover.x250?.x1 ?: it.cover.raw?.url ?: "",
-                    kind = kindOf(it.type),
-                    score = it.rating?.let(::outOfFive),
-                    adult = adult(it.contentRating),
-                    longStrip = false,
-                )
-            },
+            reply.data.mapNotNull { if (it.state == "active") it.toMedia() else null },
             reply.pagination.next != null,
         )
     }

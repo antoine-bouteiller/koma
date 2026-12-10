@@ -7,6 +7,7 @@ module:
   - app/src/main/kotlin/app/koma/data/mangabaka/
 related:
   - doc/architecture/specs/app.spec.md
+  - doc/architecture/specs/discover.spec.md
 ---
 
 # MangaBaka backend
@@ -37,6 +38,8 @@ sign-in.
   credentials. — demonstrated by `[VC-10]`
 - `[SO-13]` The backend returns the signed-in account's MangaBaka recommendations with catalog
   ratings, not recommendation scores. — demonstrated by `[VC-11]`
+- `[SO-14]` Public Discover and search request compact series records, with catalog cards and
+  pagination available without signing in. — demonstrated by `[VC-12]`
 
 ## Contracts
 
@@ -105,6 +108,26 @@ already carries both flags, so no readiness probe is needed.
 This beta endpoint is documented in the [MangaBaka OpenAPI spec](https://mangabaka.org/api.json).
 Its response is `no-store`.
 
+### [CT-19] MangaBaka public catalog pages
+
+Kind: api · Anchor: `app/src/main/kotlin/app/koma/data/mangabaka/MangaBakaBackend.kt#publicPage`
+
+| Request | Unauthenticated `GET /v2/series/search`, omitting `schema` |
+| --- | --- |
+| `discover` (Trending, Top, Popular) | `sort_by=trending_7d`, `score_desc` or `popularity_desc`, respectively |
+| `search` | `q` with no `sort_by` (relevance order) |
+| Both | The requested one-based `page` and the filters in `doc/architecture/specs/discover.spec.md` `[CT-11.2]` |
+
+| Compact reply | `Paged<Media>` |
+| --- | --- |
+| `data[]` | Keep active records in response order; skip merged or deleted records without resolving them. Use the card mapping in `[CT-16.1]`. |
+| `data[].cover` | Use the first available URL: `x350`, `x250`, `raw`; no cover means an empty URL. |
+| `pagination.next` | A non-null link means `hasNext`, even when no cards survived. The next request uses the next page number and the same filters, not the link. |
+
+A 429 with a valid `Retry-After` (seconds or HTTP date) retries the same request once. A 429 with
+no valid wait or after the retry raises `HttpException(429)`. Public feed caching and its offline
+fallback are unchanged (`doc/architecture/specs/discover.spec.md` `[KD-27.1]`).
+
 ## Acceptance
 
 Tests run on the JVM under Robolectric and stub MangaBaka's API and OAuth endpoints with
@@ -123,6 +146,10 @@ Tests run on the JVM under Robolectric and stub MangaBaka's API and OAuth endpoi
   The For Me request sends the bearer token, `page`, `type=manhwa` and `type_not=novel`. The batch
   request sends no credentials. The same reply with `cold_start: true` yields no cards or next
   page. — demonstrates `[SO-13]`
+- `[VC-12]` `MangaBakaDiscoverTest` verifies that compact public reads send no credentials or
+  `schema`, map primary English or non-English titles and flat or absent cover URLs, and retain
+  a next page after skipping merged and deleted records. A null `next` ends paging even when
+  the reported total is larger. — demonstrates `[SO-14]`
 
 ## Caveats
 
@@ -136,3 +163,7 @@ Tests run on the JVM under Robolectric and stub MangaBaka's API and OAuth endpoi
   before sign-in works. Its client id ships in the app.
 - `[C-8.1]` MangaBaka data is CC BY-NC-SA 4.0 and requires attribution. Settings does not yet link
   to MangaBaka or name its upstream providers.
+- `[C-9]` The [MangaBaka OpenAPI spec](https://mangabaka.org/api.json) limits public search to
+  a 12,000-row result window. A public request at page 600 with `limit=20` confirmed
+  `pagination.next: null` with a larger `count`. The legacy cover URLs remain in the compact
+  response and preserve the size selected before the switch.

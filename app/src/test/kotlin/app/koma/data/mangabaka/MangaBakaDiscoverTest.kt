@@ -32,21 +32,17 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-private const val SEARCH = "https://api.mangabaka.org/v1/series/search"
+private const val SEARCH_PATH = "/v2/series/search"
+private const val SEARCH = "https://api.mangabaka.org$SEARCH_PATH"
 private const val RECOMMENDATIONS = "https://api.mangabaka.org/v1/my/series/recommendations"
-private const val NEXT = "https://api.mangabaka.org/v1/series/search?page=2"
 
-private fun v1Series(
-    id: Int,
-    title: String,
-    type: String = "manhwa",
-    rating: Number? = 84,
-    content: String = "safe",
+private fun searchReply(
+    vararg data: String,
+    page: Int = 1,
+    count: Int = data.size,
+    next: Int? = null,
 ) =
-    """{"id":$id,"state":"active","type":"$type","title":"$title","titles":[{"language":"en","traits":[],"title":"$title","is_primary":true}],"cover":{"raw":{"url":"https://cdn.mangabaka.dev/$id-raw.jpg"},"x150":{"x1":null,"x2":null,"x3":null},"x250":{"x1":"https://cdn.mangabaka.dev/$id-250.jpg","x2":null,"x3":null},"x350":{"x1":"https://cdn.mangabaka.dev/$id-350.jpg","x2":"https://cdn.mangabaka.dev/$id-350x2.jpg","x3":null}},"rating":$rating,"content_rating":"$content"}"""
-
-private fun searchReply(vararg data: String, next: String? = null) =
-    """{"status":200,"pagination":{"count":${data.size},"page":1,"limit":20,"next":${next?.let { "\"$it\"" } ?: "null"},"previous":null},"data":[${data.joinToString(",")}]}"""
+    """{"status":200,"pagination":{"count":$count,"page":$page,"limit":20,"next":${next?.let { "\"$SEARCH?page=$it\"" } ?: "null"},"previous":${if (page > 1) "\"$SEARCH?page=${page - 1}\"" else "null"}},"data":[${data.joinToString(",")}]}"""
 
 private fun recommendations(
     vararg ids: Int,
@@ -93,47 +89,59 @@ class MangaBakaDiscoverTest {
     private fun query(url: String, name: String) = url.toHttpUrl().queryParameterValues(name)
 
     @Test
-    fun `search returns the V1 series with the next page flag`() = runTest {
+    fun `search maps compact cards in response order without credentials`() = runTest {
         network.answer(
             SEARCH,
             200,
             searchReply(
-                v1Series(1, "Solo", rating = 84),
-                v1Series(2, "Adult One", type = "manga", rating = 66, content = "erotica"),
-                next = NEXT,
+                """{
+                    "id":9,"state":"active","merged_with":null,"type":"manhwa","rating":83.5,
+                    "content_rating":"safe","titles":[
+                        {"language":"ko","title":"솔로","is_primary":true},
+                        {"language":"en","title":"Alias","is_primary":false},
+                        {"language":"en","title":"Solo","is_primary":true}
+                    ],"cover":{"x350":"https://cdn.example/9-350.jpg",
+                              "x250":"https://cdn.example/9-250.jpg","raw":"https://cdn.example/9.jpg"}
+                }""",
+                """{
+                    "id":4,"state":"active","type":"manga","rating":null,"content_rating":"erotica",
+                    "titles":[{"language":"en","title":"Alias","is_primary":false},
+                              {"language":"ja","title":"原題","is_primary":true}],
+                    "cover":{"x350":null,"x250":null,"raw":null}
+                }""",
+                """{"id":3,"state":"active","type":"manhua","titles":null,"cover":null}""",
+                """{"id":2,"state":"active","type":"manga"}""",
+                count = 40,
+                next = 2,
             ),
         )
-        val page = backend.search("solo", Filters(), 1)
+        val text = "솔로 & Solo+?"
         assertEquals(
             Paged(
                 listOf(
                     Media(
-                        ref(1),
+                        ref(9),
                         "Solo",
-                        "https://cdn.mangabaka.dev/1-350.jpg",
+                        "https://cdn.example/9-350.jpg",
                         Kind.Manhwa,
                         4.2,
                         false,
                         false,
                     ),
-                    Media(
-                        ref(2),
-                        "Adult One",
-                        "https://cdn.mangabaka.dev/2-350.jpg",
-                        Kind.Manga,
-                        3.3,
-                        true,
-                        false,
-                    ),
+                    Media(ref(4), "原題", "", Kind.Manga, null, true, false),
+                    Media(ref(3), "", "", Kind.Manhua, null, false, false),
+                    Media(ref(2), "", "", Kind.Manga, null, false, false),
                 ),
                 hasNext = true,
             ),
-            page,
+            backend.search(text, Filters(), 1),
         )
         val request = network.requests.single()
-        assertEquals(listOf("solo"), query(request.url, "q"))
+        assertEquals(listOf(text), query(request.url, "q"))
         assertTrue(query(request.url, "sort_by").isEmpty())
+        assertTrue(query(request.url, "schema").isEmpty())
         assertNull(request.headers["Authorization"])
+        assertNull(request.headers["x-api-key"])
     }
 
     @Test
@@ -141,6 +149,44 @@ class MangaBakaDiscoverTest {
         network.answer(SEARCH, 200, searchReply())
         assertEquals(Paged(emptyList<Media>(), false), backend.search("nothing", Filters(), 1))
     }
+
+    @Test
+    fun `merged and deleted series are not cards and do not terminate paging`() = runTest {
+        network.answer(
+            SEARCH,
+            200,
+            searchReply(
+                """{"id":245,"state":"merged","merged_with":234}""",
+                """{"id":7,"state":"deleted"}""",
+                count = 21,
+                next = 2,
+            ),
+        )
+        assertEquals(Paged(emptyList<Media>(), true), backend.search("series", Filters(), 1))
+
+        network.answer(SEARCH, 200, searchReply(rated(234, 84), page = 2, count = 21))
+        val page = backend.search("series", Filters(), 2)
+        assertEquals(listOf(ref(234)), page.items.map { it.ref })
+        assertEquals(false, page.hasNext)
+        assertEquals(listOf("1", "2"), network.requests.map { query(it.url, "page").single() })
+    }
+
+    @Test
+    fun `a public feed stops at the server's result window even when total count is larger`() =
+        runTest {
+            network.answer(
+                SEARCH,
+                200,
+                searchReply(
+                    *(1..20).map { rated(it, 84) }.toTypedArray(),
+                    page = 600,
+                    count = 147_793,
+                ),
+            )
+            val page = backend.discover(Feed.Top, Filters(), 600)!!
+            assertEquals(20, page.items.size)
+            assertEquals(false, page.hasNext)
+        }
 
     @Test
     fun `a failed or unreadable search throws an IOException`() = runTest {
@@ -160,7 +206,7 @@ class MangaBakaDiscoverTest {
 
     @Test
     fun `each public feed sorts by its own key`() = runTest {
-        network.answer(SEARCH, 200, searchReply(v1Series(1, "A")))
+        network.answer(SEARCH, 200, searchReply(rated(1, 84)))
         for (feed in listOf(Feed.Trending, Feed.Top, Feed.Popular)) {
             assertEquals(1, backend.discover(feed, Filters(), 1)!!.items.size)
         }
@@ -168,7 +214,11 @@ class MangaBakaDiscoverTest {
             listOf("trending_7d", "score_desc", "popularity_desc"),
             network.requests.map { query(it.url, "sort_by").single() },
         )
-        assertTrue(network.requests.all { it.headers["Authorization"] == null })
+        for (request in network.requests) {
+            assertTrue(query(request.url, "schema").isEmpty())
+            assertNull(request.headers["Authorization"])
+            assertNull(request.headers["x-api-key"])
+        }
     }
 
     @Test
@@ -275,22 +325,23 @@ class MangaBakaDiscoverTest {
 
     @Test
     fun `a rate limited public request is retried once after its Retry-After`() = runTest {
-        retryAfter["/v1/series/search"] = "7"
+        retryAfter[SEARCH_PATH] = "7"
         network.answer(SEARCH, 429, "slow down")
-        network.whileInFlight = { request ->
+        network.whileInFlight = {
             if (network.requests.size == 2) {
-                network.answer(SEARCH, 200, searchReply(v1Series(1, "A")))
+                network.answer(SEARCH, 200, searchReply(rated(1, 84), page = 2))
             }
         }
-        val page = backend.search("a", Filters(), 1)
-        assertEquals(1, page.items.size)
+        val page = backend.search("a", Filters(setOf(Kind.Manhwa), adult = false), 2)
+        assertEquals(listOf(ref(1)), page.items.map { it.ref })
         assertEquals(2, network.requests.size)
+        assertEquals(network.requests.first(), network.requests.last())
         assertEquals(7_000, currentTime)
     }
 
     @Test
     fun `a rate limited public request waits until an HTTP-date Retry-After`() = runTest {
-        retryAfter["/v1/series/search"] = "Thu, 1 Jan 2026 12:00:05 GMT"
+        retryAfter[SEARCH_PATH] = "Thu, 1 Jan 2026 12:00:05 GMT"
         network.answer(SEARCH, 429, "slow down")
         network.whileInFlight = {
             if (network.requests.size == 2) network.answer(SEARCH, 200, searchReply())
@@ -315,7 +366,7 @@ class MangaBakaDiscoverTest {
 
     @Test
     fun `a request limited twice fails after one retry`() = runTest {
-        retryAfter["/v1/series/search"] = "2"
+        retryAfter[SEARCH_PATH] = "2"
         network.answer(SEARCH, 429, "slow down")
         try {
             backend.search("a", Filters(), 1)

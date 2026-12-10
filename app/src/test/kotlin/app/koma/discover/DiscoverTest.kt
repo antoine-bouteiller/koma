@@ -52,7 +52,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private const val SEARCH = "https://api.mangabaka.org/v1/series/search"
+private const val SEARCH = "https://api.mangabaka.org/v2/series/search"
 private const val TRENDING = "$SEARCH?sort_by=trending_7d"
 private const val TOP = "$SEARCH?sort_by=score_desc"
 private const val POPULAR = "$SEARCH?sort_by=popularity_desc"
@@ -668,7 +668,7 @@ class DiscoverTest {
 private fun params(url: String, name: String) = url.toHttpUrl().queryParameterValues(name)
 
 private fun card(id: Int, title: String) =
-    """{"id":$id,"title":"$title","type":"manhwa","rating":84,"content_rating":"safe"}"""
+    """{"id":$id,"state":"active","titles":[{"language":"en","title":"$title","is_primary":true}],"type":"manhwa","rating":84,"content_rating":"safe"}"""
 
 private fun page(vararg titles: String, next: Boolean = false) =
     """{"pagination":{"next":${if (next) "\"$SEARCH?page=2\"" else "null"}},"data":[${titles.joinToString(",")}]}"""

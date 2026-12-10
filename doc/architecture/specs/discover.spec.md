@@ -1,6 +1,6 @@
 ---
 title: Koma Discover
-status: implemented
+status: amended
 author: Antoine Bouteiller
 date: 2026-11-30
 module:
@@ -94,8 +94,7 @@ pending replies.
 | Backend | MangaBaka |
 | --- | --- |
 | Feed and search page requests | `limit=20`, `type_not=novel` (`doc/architecture/specs/app.spec.md` `[NG-6]`), `type` per kind, and `not_content_rating=erotica&not_content_rating=pornographic` when `adult` is false. The For Me batch lookup uses only series ids. |
-| Public `discover` | Unauthenticated `GET /v1/series/search` with `sort_by` `trending_7d`, `score_desc` or `popularity_desc`. |
-| `search` | Unauthenticated `GET /v1/series/search` with `q` and no `sort_by`. |
+| Public `discover`, `search` | Compact public catalog reads: `doc/architecture/specs/backend/mangabaka.spec.md` `[CT-19]`. |
 | `discover(Feed.ForMe, …)` | `doc/architecture/specs/backend/mangabaka.spec.md` `[CT-18]`. |
 
 ### ~~[CT-15] Feed cache~~
