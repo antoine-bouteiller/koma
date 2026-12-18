@@ -1,5 +1,7 @@
 package app.koma.reader
 
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -12,12 +14,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.util.lerp
 import kotlin.math.abs
 
 /** How far a page or strip is zoomed in about its center, and how far it has panned. */
@@ -28,6 +32,8 @@ class Zoom {
 
     var offset by mutableStateOf(Offset.Zero)
         private set
+
+    private val animation = MutatorMutex()
 
     /** Scales by [factor] about [centroid], then pans by [pan], over a viewport of [size]. */
     fun transform(centroid: Offset, pan: Offset, factor: Float, size: IntSize) {
@@ -44,7 +50,20 @@ class Zoom {
         return offset - before
     }
 
-    fun reset() {
+    /** Zooms in about [point], or back out once zoomed in, over a viewport of [size]. */
+    suspend fun toggle(point: Offset, size: IntSize) = animation.mutate {
+        val fromScale = scale
+        val fromOffset = offset
+        val toScale = if (scale > 1f) 1f else DoubleTapZoom
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val toOffset = clamp((center - point) * (toScale - 1), toScale, size)
+        animate(0f, 1f) { fraction, _ ->
+            scale = lerp(fromScale, toScale, fraction)
+            offset = lerp(fromOffset, toOffset, fraction)
+        }
+    }
+
+    suspend fun reset() = animation.mutate {
         scale = 1f
         offset = Offset.Zero
     }
@@ -57,6 +76,7 @@ class Zoom {
 }
 
 private const val MaxZoom = 4f
+private const val DoubleTapZoom = 2f
 
 /** Draws the content as [zoom] has it. */
 fun Modifier.zoomed(zoom: Zoom): Modifier = graphicsLayer {

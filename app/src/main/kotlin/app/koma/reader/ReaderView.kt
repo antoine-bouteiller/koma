@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -127,6 +128,9 @@ fun ReaderView(
     var controls by rememberSaveable { mutableStateOf(false) }
     // Scrolls the pages shown to a page, from 0; null while none are.
     var jump by remember { mutableStateOf<(suspend (Int) -> Unit)?>(null) }
+    // The strip's zoom, or the shown page's; null while neither shows.
+    val zoomTarget = remember { mutableStateOf<Zoom?>(null) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(state.url) { onChapter(state.url) }
     ImmersiveSystemBars(hidden = !controls)
     Box(
@@ -134,7 +138,12 @@ fun ReaderView(
             .background(Color.Black)
             .testTag("reader")
             .pointerInput(Unit) {
-                detectTapGestures { point ->
+                detectTapGestures(
+                    // The pages fill the reader, so a tap lands at the same point on them.
+                    onDoubleTap = { point ->
+                        zoomTarget.value?.let { scope.launch { it.toggle(point, size) } }
+                    }
+                ) { point ->
                     if (point.x in size.width / 3f..size.width * 2f / 3f) controls = !controls
                 }
             }
@@ -202,6 +211,7 @@ fun ReaderView(
                                     onDispose { if (jump === scroll) jump = null }
                                 }
                                 val zoom = remember { Zoom() }
+                                DoubleTapTarget(zoom, zoomTarget)
                                 BoxWithConstraints(
                                     Modifier.fillMaxSize()
                                         .zoomableStrip(zoom)
@@ -281,6 +291,7 @@ fun ReaderView(
                                                         lifecycle.isAtLeast(
                                                             Lifecycle.State.RESUMED
                                                         ),
+                                                    zoomTarget = zoomTarget,
                                                 ) {
                                                     model.shown(slot.loaded, slot.page)
                                                 }
@@ -639,6 +650,7 @@ private fun PageImage(
     page: ReaderPage,
     active: Boolean,
     stripViewport: IntSize? = null,
+    zoomTarget: MutableState<Zoom?>? = null,
     onShown: () -> Unit,
 ) {
     val stripWidth = stripViewport?.width
@@ -663,6 +675,7 @@ private fun PageImage(
     // A strip zooms whole; a page zooms alone, and only while it is the page shown.
     val zoom = remember(page) { Zoom() }
     LaunchedEffect(zoom, active) { if (!active) zoom.reset() }
+    if (active && zoomTarget != null) DoubleTapTarget(zoom, zoomTarget)
     Box(
         (if (stripViewport != null)
                 Modifier.fillMaxWidth().aspectRatio(stripViewport.layoutRatio(ratio))
@@ -760,6 +773,15 @@ private fun IntSize.layoutRatio(ratio: Float?): Float {
 // Splitting a page into bands briefly holds it twice.
 private const val MaxPageBytes = 100 * 1024 * 1024
 private const val BytesPerPixel = 4
+
+/** Makes [zoom] the one a double tap toggles while composed. */
+@Composable
+private fun DoubleTapTarget(zoom: Zoom, target: MutableState<Zoom?>) {
+    DisposableEffect(zoom, target) {
+        target.value = zoom
+        onDispose { if (target.value === zoom) target.value = null }
+    }
+}
 
 /** Hides the status and navigation bars while [hidden], until a swipe from an edge shows them. */
 @Composable

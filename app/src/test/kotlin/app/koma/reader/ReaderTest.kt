@@ -1,15 +1,18 @@
 package app.koma.reader
 
 import android.graphics.Bitmap
+import android.view.ViewConfiguration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
@@ -276,6 +279,18 @@ class ReaderTest {
         app.awaitIdle()
     }
 
+    /** Taps the middle of the page, then waits out the double tap it could begin. */
+    private fun tapMiddle() {
+        app.node("reader-pages").performTouchInput { click(center) }
+        app.compose.mainClock.advanceTimeBy(ViewConfiguration.getDoubleTapTimeout() + 1L)
+        app.awaitIdle()
+    }
+
+    private fun doubleTap(at: TouchInjectionScope.() -> Offset) {
+        app.node("reader-pages").performTouchInput { doubleClick(at()) }
+        app.awaitIdle()
+    }
+
     private fun current(page: Int, count: Int) =
         app.node("reader").assert(hasStateDescription("Page $page of $count"))
 
@@ -295,7 +310,7 @@ class ReaderTest {
     }
 
     private fun choose(mode: String) {
-        app.node("reader-pages").performTouchInput { click(center) }
+        tapMiddle()
         app.has("reader-controls")
         app.tap("reader-mode-menu")
         app.tap("reader-mode-$mode")
@@ -396,7 +411,7 @@ class ReaderTest {
             checkPage("two", 0)
             next()
             checkPage("two", 1)
-            app.node("reader-pages").performTouchInput { click(center) }
+            tapMiddle()
             app.node("reader-controls").assert(hasAnyDescendant(hasText("Chapter 2.0")))
             assertEquals(
                 sourceRequests,
@@ -687,7 +702,7 @@ class ReaderTest {
         pages("c2", 2)
         app.tap("reader-following-retry")
         assertTrue(app.images.contains("${IMAGE}c2-1.png"))
-        app.node("reader-pages").performTouchInput { click(center) }
+        tapMiddle()
         app.node("reader-controls").assert(hasAnyDescendant(hasText("Chapter 2.0")))
     }
 
@@ -737,7 +752,7 @@ class ReaderTest {
         app.tap("reader-mode-menu")
         app.tap("reader-mode-PagedLtr")
         current(2, 3)
-        app.node("reader-pages").performTouchInput { click(center) }
+        tapMiddle()
         app.missing("reader-controls")
     }
 
@@ -746,7 +761,7 @@ class ReaderTest {
         fixture("c1" to 1f)
         pages("c1", 2)
         open("c1")
-        app.node("reader-pages").performTouchInput { click(center) }
+        tapMiddle()
         app.node("reader-controls").assert(hasAnyDescendant(hasText("Title")))
         app.node("reader-controls").assert(hasAnyDescendant(hasText("Chapter 1.0")))
         app.tap("reader-back")
@@ -759,7 +774,7 @@ class ReaderTest {
         fixture("c1" to 1f)
         pages("c1", 3)
         open("c1")
-        app.node("reader-pages").performTouchInput { click(center) }
+        tapMiddle()
         val screen = app.node("reader").fetchSemanticsNode().boundsInRoot
         val slider = app.node("reader-slider").fetchSemanticsNode().boundsInRoot
         assertTrue(slider.width > slider.height)
@@ -774,7 +789,7 @@ class ReaderTest {
         fixture("c1" to 1f, strip = true)
         pages("c1", 3)
         open("c1")
-        app.node("reader-pages").performTouchInput { click(center) }
+        tapMiddle()
         val screen = app.node("reader").fetchSemanticsNode().boundsInRoot
         val slider = app.node("reader-slider").fetchSemanticsNode().boundsInRoot
         assertTrue(slider.height > slider.width)
@@ -796,7 +811,7 @@ class ReaderTest {
         pages("c2", 3)
         open("c1")
         next()
-        app.node("reader-pages").performTouchInput { click(center) }
+        tapMiddle()
         app.node("reader-previous-chapter").assertIsNotEnabled()
         app.tap("reader-next-chapter")
         current(1, 3)
@@ -847,6 +862,36 @@ class ReaderTest {
         zoomIn()
         val zoomed = drawn("reader-image-0")
         assertTrue(zoomed.width > screen.width * 1.5f)
+    }
+
+    @Test
+    fun `a double tap zooms a page in about the tap and another zooms it back out`() {
+        fixture("c1" to 1f)
+        pages("c1", 2)
+        open("c1")
+        val screen = drawn("reader")
+        doubleTap { Offset(width * 0.25f, height * 0.5f) }
+        val zoomed = drawn("reader-image-0")
+        assertEquals(screen.width * 2f, zoomed.width, 0.5f)
+        // The tapped quarter stays under the finger.
+        assertEquals(screen.left - screen.width * 0.25f, zoomed.left, 0.5f)
+        app.missing("reader-controls")
+        doubleTap { center }
+        assertEquals(screen, drawn("reader-image-0"))
+        app.missing("reader-controls")
+    }
+
+    @Test
+    fun `a double tap zooms a strip in and another zooms it back out`() {
+        fixture("c1" to 1f, strip = true)
+        pages("c1", 2)
+        open("c1")
+        val screen = drawn("reader")
+        val before = drawn("reader-image-0")
+        doubleTap { center }
+        assertEquals(screen.width * 2f, drawn("reader-image-0").width, 0.5f)
+        doubleTap { center }
+        assertEquals(before, drawn("reader-image-0"))
     }
 
     @Test
